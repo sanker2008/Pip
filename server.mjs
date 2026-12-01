@@ -273,7 +273,7 @@ async function handle(req, res) {
     return json(res, 200, await conversations.catalog(url.searchParams.get('cwd') || workspace));
   }
   if (path === '/api/workbench' || path.startsWith('/api/workbench/')) {
-    const data = ['POST', 'PATCH'].includes(req.method) ? await body(req) : {};
+    const data = ['POST', 'PATCH'].includes(req.method) ? await body(req, 256 * 1024) : {};
     return json(res, 200, await workbench.request(req.method, path, data) ?? {});
   }
   if (req.method === 'GET' && path.startsWith('/api/images/')) {

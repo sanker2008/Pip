@@ -8,6 +8,7 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
     var web: WKWebView!
     var origin: URL?
     var connecting = false
+    private var downloads: [ObjectIdentifier: (temporary: URL, destination: URL)] = [:]
     var chooseDestination: (String, NSWindow, @escaping (URL?) -> Void) -> Void = PipApp.savePanel
     let status = NSTextField(wrappingLabelWithString: "")
     var statusItem: NSStatusItem!
@@ -186,7 +187,13 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
     }
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
                   completionHandler: @escaping (URL?) -> Void) {
-        chooseDestination((suggestedFilename as NSString).lastPathComponent, window, completionHandler)
+        chooseDestination((suggestedFilename as NSString).lastPathComponent, window) { destination in
+            guard let destination = destination else { completionHandler(nil); return }
+            // WebKit requires a new destination. Preserve an existing file until every byte is on disk.
+            let temporary = destination.deletingLastPathComponent().appendingPathComponent(".pip-" + UUID().uuidString + ".download")
+            self.downloads[ObjectIdentifier(download)] = (temporary, destination)
+            completionHandler(temporary)
+        }
     }
     static func savePanel(_ filename: String, _ window: NSWindow, _ completion: @escaping (URL?) -> Void) {
         let panel = NSSavePanel()
@@ -194,7 +201,24 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         panel.canCreateDirectories = true
         panel.beginSheetModal(for: window) { completion($0 == .OK ? panel.url : nil) }
     }
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let target = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        let manager = FileManager.default
+        do {
+            if manager.fileExists(atPath: target.destination.path) {
+                _ = try manager.replaceItemAt(target.destination, withItemAt: target.temporary)
+            } else {
+                try manager.moveItem(at: target.temporary, to: target.destination)
+            }
+        } catch {
+            try? manager.removeItem(at: target.temporary)
+            message("保存失败", error.localizedDescription)
+        }
+    }
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if let target = downloads.removeValue(forKey: ObjectIdentifier(download)) {
+            try? FileManager.default.removeItem(at: target.temporary)
+        }
         if (error as NSError).code != NSURLErrorCancelled { message("下载失败", error.localizedDescription) }
     }
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,

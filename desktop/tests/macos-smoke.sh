@@ -15,6 +15,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$PIP_RUNTIME_DIR" "$PIP_WORKSPACE"
+printf "previous version\n" > "$scratch/saved.txt"
 "$node" --input-type=module <<'JS'
 import {writeFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';

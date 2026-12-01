@@ -25,6 +25,7 @@ const roleTemplates = {
   artist: { name:'美术', instructions:'根据定稿剧本和角色参考图制作场景与角色资产，保持风格一致，并按集整理产出。', skills:['newapi-imagegen'] },
 };
 let version = 0;
+let pendingRefreshes = 0;
 let snapshot = '';
 let toastTimer;
 let catalogPromise;
@@ -205,6 +206,7 @@ async function loadCatalog(cwd='', force=false) {
 }
 async function refresh(force=false) {
   const token = ++version;
+  pendingRefreshes++;
   try {
     const data = await api(wb);
     if (token !== version) return;
@@ -228,7 +230,7 @@ async function refresh(force=false) {
       $('offline').hidden = false;
       $('offline').querySelector('span').textContent = '连接中断，正在重试。' + error.message;
     }
-  }
+  } finally { pendingRefreshes--; }
 }
 async function presence() {
   if (!state.paired || document.hidden) return;
@@ -271,9 +273,9 @@ window.addEventListener('hashchange',() => draw(true));
 window.addEventListener('online', () => refresh(true));
 window.addEventListener('pageshow', event => { if (event.persisted) void refresh(true); });
 document.addEventListener('visibilitychange',() => {
-  if (!document.hidden) { void refresh(); void presence(); }
+  if (!document.hidden) { if (!pendingRefreshes) void refresh(); void presence(); }
 });
-setInterval(() => { if (!document.hidden && state.paired) void refresh(); },4500);
+setInterval(() => { if (!document.hidden && state.paired && !pendingRefreshes) void refresh(); },4500);
 setInterval(presence,10000);
 if (remote && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 void refresh();

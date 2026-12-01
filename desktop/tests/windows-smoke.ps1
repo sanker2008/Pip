@@ -55,6 +55,29 @@ try {
         if (Test-Path $log) { Get-Content $log -Tail 12 }
         throw 'The installed WebView2 window did not render the authenticated Bot team.'
     }
+    # Pair through native local IPC, then require a real App Server project/list and thread/start.
+    $js = @'
+const {control} = await import('./desktop/session.mjs');
+const {cookie} = await control('desktop-session',8765);
+const origin = 'http://127.0.0.1:8765';
+async function api(path, body) {
+  const response = await fetch(origin + path,{method: body ? 'POST' : 'GET',headers:{
+    Origin:origin, Cookie:cookie.split(';')[0], 'Content-Type':'application/json'},body:body ? JSON.stringify(body) : undefined});
+  if (!response.ok) throw Error(path + ' returned ' + response.status + ': ' + (await response.json()).error);
+  return response.json();
+}
+const {projects} = await api('/api/projects');
+if (!Array.isArray(projects)) throw Error('project/list response invalid');
+const bot = await api('/api/workbench/bots', {name:'Windows Smoke',skills:[],instructions:'Native test'});
+const binding = await api('/api/workbench/bindings',{botId:bot.id});
+if (!binding.threadId) throw Error('Codex thread was not created');
+console.log('Installed Codex CLI listed projects and bound a real thread.');
+'@
+    Push-Location $root
+    try {
+        $js | & '.\runtime\node.exe' --input-type=module
+        if ($LASTEXITCODE) { throw 'Real Windows Codex handshake failed.' }
+    } finally { Pop-Location }
     Write-Host 'Installed Pip.exe rendered its Bot management workspace.'
     Stop-Process -Id $process.Id
     $html = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8765/'
