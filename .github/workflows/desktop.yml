@@ -1,0 +1,28 @@
+name: Windows desktop
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package-and-open:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build Pip installer
+        shell: powershell
+        run: .\desktop\package.ps1
+      - name: Open installed workbench in WebView2
+        shell: powershell
+        run: .\desktop\tests\windows-smoke.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pip-Windows-x64
+          path: dist/Pip-Setup.exe

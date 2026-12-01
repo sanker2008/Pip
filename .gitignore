@@ -3,3 +3,14 @@
 .env.*
 !.env.example
 .runtime/
+node_modules/
+dist/
+distribution.json
+/Codex Link.exe
+/Pip.exe
+/glass/
+/desktop/Glass/bin/
+/desktop/Glass/obj/
+/Pip-Panel.exe
+/Microsoft.Web.WebView2*.dll
+/WebView2Loader.dll
