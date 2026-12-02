@@ -18,6 +18,7 @@
     <aside id="workspace-nav" class="workspace-rail"></aside>
     <main id="main" tabindex="-1">
       <div id="offline" class="notice" role="status" hidden><span></span><button type="button" data-action="refresh">重试</button></div>
+      
       <div id="board">
         <div id="page-heading"></div>
         <div id="filters">
@@ -35,7 +36,7 @@
         </div>
       </div>
       <section id="settings" class="settings-page" hidden>
-        <header class="page-head"><h1 tabindex="-1">设置</h1></header>
+        <header class="page-head"><h1 tabindex="-1">设置</h1><small id="mobile-version" hidden></small></header>
         <nav id="settings-nav" class="settings-nav" aria-label="设置分类">
           <a href="#settings" data-settings="general">常规</a>
           <a href="#settings/connection" data-settings="connection">连接</a>
@@ -106,10 +107,6 @@
                   </div>
                   <small id="codex-path-help">更改路径后，下次启动 Pip 后台时生效。</small>
                 </div>
-                <details class="connection-advanced">
-                  <summary>高级网络设置</summary>
-                  <label class="field"><span>监听网卡</span><select id="connection-address"></select></label>
-                </details>
               </fieldset>
               <div class="actions">
                 <button id="connection-save" class="primary" type="submit">保存配置</button>

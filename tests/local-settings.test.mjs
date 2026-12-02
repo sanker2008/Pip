@@ -83,7 +83,7 @@ test('Pip applies saved local connection settings without replacing the shared b
     assert.equal(rotation.status, 200);
     assert.notEqual((await rotation.json()).pin, initial.pin);
 
-    const changes = { address: '127.0.0.1', relay: 'https://relay.example.invalid', codexExe: '', computerName: 'Pip Test' };
+    const changes = { relay: 'https://relay.example.invalid', codexExe: '', computerName: 'Pip Test' };
     assert.equal((await request('', { ...changes, relay: 'https://relay.example.invalid/extra' })).status, 400);
     const saved = await request('', changes);
     assert.equal(saved.status, 200);

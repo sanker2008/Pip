@@ -26,6 +26,8 @@ small, .sub, .page-count { color: var(--muted); }
 .section-head h3 { margin: 0; }
 
 #board, .settings-page { width: min(100%, 1520px); margin-inline: auto; padding: 30px clamp(18px, 3vw, 42px) 36px; }
+#workbench-version, #mobile-version { color: var(--muted); font-size: 10px; font-weight: 400; letter-spacing: normal; }
+@media (min-width: 761px) { #mobile-version { display: none; } }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
 .page-head > div:first-child { display: flex; align-items: baseline; gap: 11px; flex-wrap: wrap; }
 .page-head h1 { color: var(--ink); font-size: clamp(24px, 3.3vw, 34px); font-weight: 730; letter-spacing: -.045em; line-height: 1.2; }
@@ -143,12 +145,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .connection-fields small { white-space: normal; }
 .codex-path-picker { display: flex; align-items: stretch; gap: 8px; }
 .codex-path-picker .button { flex: none; white-space: nowrap; }
-.connection-advanced { grid-column: 1 / -1; }
-.connection-advanced .field { margin-top: 8px; max-width: 390px; }
 .check-field { display: inline-flex; align-items: center; gap: 8px; width: fit-content; }
 .check-field input { width: auto; accent-color: var(--accent); }
 .bot-avatar-fields { display: grid; gap: 8px; margin: 0; padding: 10px 12px 12px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
 .bot-avatar-fields legend { padding-inline: 4px; font-weight: 610; }
+.avatar-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin-top: 8px; max-height: 18rem; overflow: auto; padding: 3px; }
+.avatar-presets .avatar-preset { display: grid; justify-items: center; gap: 2px; padding: 4px; font-size: .75rem; }
+.avatar-preset[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; font-weight: bold; }
 .bot-avatar-picker small { display: block; margin-top: 4px; }
 .bot-skills { display: grid; gap: 8px; margin: 0; padding: 10px 12px 12px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
 .bot-skills legend { padding-inline: 4px; }
@@ -211,6 +214,7 @@ dialog::backdrop { background: #15282065; }
 }
 @media (max-width: 760px) {
   #board, .settings-page { padding: 17px 13px; }
+
   .page-head { margin-bottom: 17px; }
   .search-field { flex: 1 1 100%; }
   .status-filters { width: 100%; }

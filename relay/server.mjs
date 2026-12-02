@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { randomBytes, createHash, createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer } from 'ws';
+import { avatarPresets } from '../web/avatar-presets.js';
 import { readPairingInvite, setWebHeaders } from '../lib/access.mjs';
 
 const sockets = new Map();
@@ -25,6 +26,8 @@ for (const [name, file, type] of [
   ['workspace.js', 'web/workspace.js', 'text/javascript'],
   ['pip.js', 'web/pip.js', 'text/javascript'],
   ['pip-forms.js', 'web/pip-forms.js', 'text/javascript'],
+  ['avatar-presets.js', 'web/avatar-presets.js', 'text/javascript'],
+  ...avatarPresets.map(({path}) => [path, 'web/' + path, 'image/png']),
   ['pip-settings.js', 'web/pip-settings.js', 'text/javascript'],
   ['app.js', 'web/app.js', 'text/javascript'],
   ['theme.js', 'web/theme.js', 'text/javascript'],

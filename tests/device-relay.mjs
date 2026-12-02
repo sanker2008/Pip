@@ -171,9 +171,10 @@ async function makeDevice(id) {
     assert.equal(job.action, action);
     assert.equal((await two.json()).id, job.id);
     assert.equal((await desktopStatus()).state, 'running');
-    writeState(runtimeFile('desktop-result', id), { id: job.id, code: action === 'start' ? 0 : 25 });
+    writeState(runtimeFile('desktop-result', id), { id: job.id, code: action === 'start' ? 28 : 25 });
     const status = await desktopStatus();
     assert.equal(status.state, action === 'start' ? 'done' : 'error');
+    if (action === 'start') assert.equal(status.message, 'Codex 桌面已启动。');
     assert.equal(status.desktop, 'stopped');
   }
   assert.equal(launches, 2);

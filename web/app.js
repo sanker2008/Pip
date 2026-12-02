@@ -229,33 +229,67 @@ function setThreadRun(run) {
   renderList();
 }
 
+const projectExpansion = new Map();
+
+function projectPath(path) {
+  const value = (path || '').replaceAll('\\', '/').replace(/\/+$/, '');
+  return /^(?:[A-Za-z]:|\/\/)/.test(value) ? value.toLowerCase() : value;
+}
+
 function renderList() {
-  const focusedId = document.activeElement?.dataset.threadId;
+  const focused = document.activeElement?.dataset;
   const query = $('thread-search').value.trim().toLocaleLowerCase();
+  const projects = state.projects[state.engine];
+  const groups = new Map();
   const ordered = state.archived ? state.threads : [...state.threads].sort((left, right) =>
     Number(right.status === 'active') - Number(left.status === 'active') || right.updatedAt - left.updatedAt);
-  const rows = ordered.filter(thread => [thread.title, thread.cwd].join(' ').toLocaleLowerCase().includes(query)).map((thread) => {
-    const button = element('button', 'thread');
-    button.type = 'button';
-    button.dataset.threadId = thread.id;
-    button.setAttribute('aria-current', String(state.selected?.id === thread.id));
-    const title = element('span', 'thread-title', thread.title);
-    if (readDraft(thread.id).trim()) title.prepend(element('span', 'thread-draft', '草稿'));
-    const sub = element('span', 'thread-sub');
-    const project = element('span', 'thread-project', folderName(thread.cwd));
-    sub.append(project, element('time', '', rowDate(thread.updatedAt)));
-    if (thread.status === 'active') {
-      sub.append(element('span', 'thread-running', '执行中'));
+  for (const thread of ordered) {
+    const cwd = projectPath(thread.cwd);
+    const project = thread.projectId ? projects.find(p => p.id === thread.projectId) :
+      projects.find(p => cwd && p.roots?.some(root => projectPath(root) === cwd));
+    const id = project?.id || thread.projectId || '';
+    const label = project?.name || (id ? folderName(thread.cwd) : '未分组');
+    if (![label, thread.title, thread.cwd].join(' ').toLocaleLowerCase().includes(query)) continue;
+    if (!groups.has(id)) groups.set(id, { label, threads: [] });
+    groups.get(id).threads.push(thread);
+  }
+  const nodes = [];
+  let restoreFocus;
+  for (const [id, { label, threads }] of groups) {
+    const key = JSON.stringify([state.engine, state.archived, id]);
+    const group = element('details', 'thread-group');
+    group.open = Boolean(query) || (projectExpansion.get(key) ?? threads.some(t => t.id === state.selected?.id));
+    const summary = element('summary', 'thread-group-heading');
+    summary.dataset.projectKey = key;
+    summary.append(element('span', 'group-name', label), element('span', 'group-count', threads.length));
+    summary.addEventListener('click', () => { projectExpansion.set(key, !group.open); });
+    group.append(summary);
+    if (focused?.projectKey === key) restoreFocus = summary;
+    for (const thread of threads) {
+      const button = element('button', 'thread');
+      button.type = 'button';
+      button.dataset.threadId = thread.id;
+      button.setAttribute('aria-current', String(state.selected?.id === thread.id));
+      const title = element('span', 'thread-title', thread.title);
+      if (readDraft(thread.id).trim()) title.prepend(element('span', 'thread-draft', '草稿'));
+      const sub = element('span', 'thread-sub');
+      if (!id && thread.cwd) sub.append(element('span', 'thread-project', folderName(thread.cwd)));
+      sub.append(element('time', '', rowDate(thread.updatedAt)));
+      if (thread.status === 'active') {
+        sub.append(element('span', 'thread-running', '执行中'));
+      }
+      const arrow = icon('chevron-right');
+      arrow.classList.add('thread-chevron');
+      button.append(title, sub, arrow);
+      group.append(button);
+      if (focused?.threadId === thread.id) restoreFocus = button;
     }
-    const arrow = icon('chevron-right');
-    arrow.classList.add('thread-chevron');
-    button.append(title, sub, arrow);
-    return button;
-  });
+    nodes.push(group);
+  }
   const empty = query ? '没有匹配的会话' : state.archived ? '暂无归档会话' :
     selectedAntigravity() ? '暂无 Antigravity 会话。在 Bot 团队打开一个项目会话。' : '暂无会话';
-  $('threads').replaceChildren(...(rows.length ? rows : [element('p', 'empty', empty)]));
-  if (focusedId) rows.find((row) => row.dataset.threadId === focusedId)?.focus({ preventScroll: true });
+  $('threads').replaceChildren(...(nodes.length ? nodes : [element('p', 'empty', empty)]));
+  restoreFocus?.focus({ preventScroll: true });
 }
 
 let listPending = false;
@@ -267,11 +301,17 @@ async function refreshList(background = false) {
   if (selectedAntigravity()) query.set('engine', state.engine);
   const path = '/api/threads?' + query;
   try {
-    const result = await api(path);
+    const engine = state.engine;
+    const [result, catalog] = await Promise.all([
+      api(path),
+      background && state.projects[engine].length ? null : api(projectsPath(engine)).catch(() => null),
+    ]);
     if (seq !== state.refreshing) return;
+    const projectsChanged = catalog && JSON.stringify(catalog.projects) !== JSON.stringify(state.projects[engine]);
+    if (catalog) state.projects[engine] = catalog.projects;
     state.workspace = result.workspace;
     $('list-error').textContent = '';
-    if (background && JSON.stringify(state.threads) === JSON.stringify(result.threads)) return;
+    if (background && !projectsChanged && JSON.stringify(state.threads) === JSON.stringify(result.threads)) return;
     state.threads = result.threads;
     renderList();
   } catch (error) {
@@ -1261,6 +1301,14 @@ $('image-picker').addEventListener('change', (event) => {
   const files = [...event.target.files];
   event.target.value = '';
   void addAttachments(files);
+});
+
+$('message').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.defaultPrevented ||
+      event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  const send = $('send');
+  if (!event.repeat && !send.disabled) $('composer').requestSubmit(send);
 });
 
 $('composer').addEventListener('submit', (event) => {

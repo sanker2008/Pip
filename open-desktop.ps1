@@ -3,7 +3,8 @@ param(
     [switch]$Restart,
     [switch]$WaitForDesktop,
     [switch]$ReadStatus,
-    [string]$Address = 'auto'
+    [string]$Address = 'auto',
+    [switch]$Standalone
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,14 +75,18 @@ if ($ReadStatus) {
 }
 $alias = Join-Path $env:LOCALAPPDATA ('Microsoft\WindowsApps\' + $package.PackageFamilyName + '\chatgpt-desktop.exe')
 $desktopLauncher = if (Test-Path -LiteralPath $alias -PathType Leaf) { $alias } else { $desktop }
-$connection = Get-SharedConnection
-if (-not $Restart) {
+$connection = $null
+if (-not $Standalone -and -not $Restart) {
+    $connection = Get-SharedConnection
     if (-not $connection) { exit 20 }
     if ($connection.desktop -gt 0) { exit 22 }
 }
 $running = @(Get-CodexDesktopProcesses)
 if ($running.Count) {
-    if (-not $Restart) { exit 21 }
+    if (-not $Restart) {
+        if ($Standalone) { exit 28 }
+        exit 21
+    }
     try { Stop-CodexDesktop $running }
     catch {
         [Console]::Error.WriteLine($_.Exception.Message)
@@ -89,7 +94,7 @@ if ($running.Count) {
     }
 }
 
-if ($Restart) {
+if ($Restart -and -not $Standalone) {
     $previous = (Read-DesktopState 'web').pid
     try {
         & (Join-Path $PSScriptRoot 'start.ps1') -Port $Port -Address $Address -Background -RestartSharedBackend
@@ -110,12 +115,17 @@ if ($Restart) {
     if (-not $connection) { exit 20 }
 }
 
-$env:CODEX_APP_SERVER_WS_URL = $connection.url
-$env:CODEX_APP_SERVER_FORCE_CLI = '0'
-$env:NO_PROXY = (@($env:NO_PROXY, '127.0.0.1', 'localhost') | Where-Object { $_ }) -join ','
 $launch = New-Object Diagnostics.ProcessStartInfo($desktopLauncher)
 $launch.UseShellExecute = $false
 $launch.WorkingDirectory = $PSScriptRoot
+if ($Standalone) {
+    $launch.EnvironmentVariables.Remove('CODEX_APP_SERVER_WS_URL')
+    $launch.EnvironmentVariables.Remove('CODEX_APP_SERVER_FORCE_CLI')
+} else {
+    $launch.EnvironmentVariables['CODEX_APP_SERVER_WS_URL'] = $connection.url
+    $launch.EnvironmentVariables['CODEX_APP_SERVER_FORCE_CLI'] = '0'
+    $launch.EnvironmentVariables['NO_PROXY'] = (@($env:NO_PROXY, '127.0.0.1', 'localhost') | Where-Object { $_ }) -join ','
+}
 try { $process = [Diagnostics.Process]::Start($launch) }
 catch {
     [Console]::Error.WriteLine('Could not start the Codex desktop application: ' + $_.Exception.GetBaseException().Message)
@@ -125,12 +135,17 @@ try {
     if ($Restart -or $WaitForDesktop) {
         $deadline = [DateTime]::UtcNow.AddSeconds(25)
         do {
-            $current = Read-DesktopState 'desktop'
-            if ($current.pid -eq $connection.pid -and $current.desktop -gt 0) { exit 0 }
+            if ($Standalone) {
+                if (@(Get-CodexDesktopProcesses).Count) { exit 28 }
+            } else {
+                $current = Read-DesktopState 'desktop'
+                if ($current.pid -eq $connection.pid -and $current.desktop -gt 0) { exit 0 }
+            }
             Start-Sleep -Milliseconds 200
         } while ([DateTime]::UtcNow -lt $deadline)
         exit 25
     }
+    if ($Standalone) { exit 28 }
 } finally {
     $process.Dispose()
 }

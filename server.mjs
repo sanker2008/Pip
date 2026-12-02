@@ -296,7 +296,7 @@ async function handleLocalSettings(req, res, path) {
       if (changingConnection) throw new HttpError(409, '上一项连接修改仍在应用。');
       changingConnection = true;
       try {
-        const saved = await saveConnection(payload);
+        const saved = await saveConnection(payload, listener.address);
         return json(res, 200, { codexChanged: saved.codexChanged,
           reconnect: saved.address !== listener.address || saved.relay !== activeRelay });
       } finally { changingConnection = false; }

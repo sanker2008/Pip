@@ -230,7 +230,7 @@ function draw(navigate=false) {
     page === 'tasks' && entries.length ? action('＋ 安排工作','task-new','','primary') : '';
   update('page-heading','<header class="page-head"><div><h1 tabindex="-1">' + pageNames[page] +
     '</h1><span class="page-count">' + entries.length + (page === 'team' ? ' 个 Bot' : page === 'tasks' ? ' 项工作' : ' 条记录') +
-    '</span></div><div class="actions">' + primary + '</div></header>');
+    '</span></div><div class="actions">' + action('刷新','refresh-view','') + primary + '</div></header>');
   update('status-filters',filter.labels.map(([value,label]) =>
     '<button type="button" data-action="filter" data-id="' + value + '" aria-pressed="' + (filter.status === value) + '">' +
     label + '</button>').join(''));
@@ -306,6 +306,10 @@ async function refresh(force=false) {
     state.data = data;
     if (next !== snapshot || first || force) {
       snapshot = next;
+      for (const label of [$('workbench-version'), $('mobile-version')]) {
+        label.textContent = data.appVersion ? 'v' + data.appVersion : '';
+        label.hidden = !data.appVersion;
+      }
       draw();
     }
     if (first || force) {
@@ -339,6 +343,7 @@ let desktopTimer;
 let desktopVisible = false;
 const desktopLabels = {
   connected: '已启动并连接 Pip',
+  standalone: 'Codex 桌面独立运行',
   running: '已启动，未连接 Pip',
   stopped: '未启动',
   unavailable: '未找到 Codex 桌面应用',
@@ -397,7 +402,7 @@ const showSettings = createSettings({ $, api, html, dateTime, refreshName: prese
 workspaceNav(locationView().page);
 $('desktop-restart').onclick = () => {
   stopDesktopStatus();
-  desktopView(null,'confirm','重启可能中断正在执行的工作，手机会短暂断开。');
+  desktopView(null,'confirm','重启会关闭当前 Codex 桌面，可能中断它正在执行的工作。');
 };
 $('desktop-cancel').onclick = () => void checkDesktop();
 $('desktop-confirm').onclick = () => void checkDesktop(false,'restart');
@@ -407,7 +412,7 @@ $('search').addEventListener('input',event => {
   filters[currentPage].query = event.currentTarget.value;
   draw();
 });
-document.addEventListener('click', event => {
+document.addEventListener('click', async event => {
   const el = event.target.closest('button[data-action]');
   if (!el) return;
   const {action:name,id} = el.dataset;
@@ -420,6 +425,14 @@ document.addEventListener('click', event => {
     $('search').value = '';
     $('search').focus();
     return draw();
+  }
+  if (name === 'refresh-view') {
+    el.disabled = true;
+    try {
+      await refresh(true);
+      if (state.online) toast('已刷新');
+    } finally { el.disabled = false; }
+    return;
   }
   if (name === 'refresh') return void refresh(true);
   if (name === 'close') return $('dialog').close();

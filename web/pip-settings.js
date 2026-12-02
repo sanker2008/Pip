@@ -117,7 +117,7 @@ export function createSettings({ $, api, html, dateTime, refreshName }) {
     $('connection-retry').hidden = true;
     feedback('connection-status', '正在读取本机配置…');
     try {
-      const { address, network, pin, url, image, relay, codexExe, computerName, reconnect } = await request('', undefined, signal);
+      const { network, pin, url, image, relay, codexExe, computerName, reconnect } = await request('', undefined, signal);
       if (signal.aborted) return;
       const lan = new URL(url).hostname !== '127.0.0.1';
       const canEnableLan = network.some(entry => entry.address !== '127.0.0.1');
@@ -131,8 +131,6 @@ export function createSettings({ $, api, html, dateTime, refreshName }) {
       else $('lan-qr').removeAttribute('src');
       $('lan-url').value = url;
       $('lan-pin').value = pin;
-      $('connection-address').replaceChildren(...network.map(entry => new Option(entry.name + ' · ' + entry.address, entry.address)));
-      $('connection-address').value = address;
       $('connection-name').value = computerName;
       $('connection-relay').value = relay;
       $('connection-codex').value = codexExe;
@@ -212,7 +210,7 @@ export function createSettings({ $, api, html, dateTime, refreshName }) {
     connectionBusy(true);
     try {
       const { reconnect, codexChanged } = await request('', {
-        computerName: $('connection-name').value, address: $('connection-address').value,
+        computerName: $('connection-name').value,
         relay: $('connection-relay').value, codexExe: $('connection-codex').value,
       }, signal);
       $('connection-apply').hidden = !reconnect;

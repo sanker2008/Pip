@@ -1,3 +1,5 @@
+import { avatarPresets } from './avatar-presets.js';
+
 export function createForms(ctx) {
   const {state, html, api, wb, idPath, chat, byId, botName, projectLabel, scheduleLabel,
     dateTime, statuses, action, toast, refresh, loadCatalog, engineOf, engineLabel, botAvatar} = ctx;
@@ -91,12 +93,17 @@ export function createForms(ctx) {
     return node;
   }
   function avatarFields(bot) {
+    const presets = avatarPresets.map(({name, path}) =>
+      '<button type="button" class="avatar-preset" aria-pressed="false"><img src="./' + path +
+      '" alt="" width="48" height="48" loading="lazy"><span>' + html(name) + '</span></button>').join('');
     return '<fieldset class="bot-avatar-fields"><legend>头像</legend><div class="bot-avatar-picker">' + botAvatar(bot) +
       '<div><div class="actions"><button type="button" class="compact" data-avatar-choose>' +
       (bot?.avatarUrl ? '更换图片' : '选择图片') + '</button><button type="button" class="compact" data-avatar-remove' +
       (bot?.avatarUrl ? '' : ' hidden') + '>移除头像</button></div>' +
       '<input type="file" name="avatarFile" accept="image/jpeg,image/png,image/webp" hidden>' +
-      '<small>JPG、PNG 或 WebP，最大 3 MB</small></div></div><p class="error" data-avatar-error role="alert"></p></fieldset>';
+      '<small>JPG、PNG 或 WebP，最大 3 MB</small></div></div>' +
+      '<details><summary>小怪兽预设头像</summary><div class="avatar-presets">' + presets +
+      '</div></details><p class="error" data-avatar-error role="alert"></p></fieldset>';
   }
   function prepareAvatar(node, onChange) {
     const fields = node.querySelector('.bot-avatar-fields');
@@ -106,7 +113,10 @@ export function createForms(ctx) {
     const error = fields.querySelector('[data-avatar-error]');
     const picker = node.elements.avatarFile;
     const submit = node.querySelector('button[type="submit"]');
-    const change = value => {
+    const change = (value, selected = null) => {
+      for (const button of fields.querySelectorAll('.avatar-preset')) {
+        button.setAttribute('aria-pressed', String(button === selected));
+      }
       preview.removeAttribute('data-loaded');
       if (value) preview.src = value;
       else preview.removeAttribute('src');
@@ -115,6 +125,26 @@ export function createForms(ctx) {
       onChange(value);
     };
     choose.addEventListener('click',() => picker.click());
+    fields.querySelector('.avatar-presets').addEventListener('click', async event => {
+      const button = event.target.closest('.avatar-preset');
+      if (!button || fields.disabled) return;
+      error.textContent = '';
+      fields.disabled = submit.disabled = true;
+      try {
+        const image = button.querySelector('img');
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        change(canvas.toDataURL('image/png'), button);
+      } catch {
+        error.textContent = '预设头像读取失败，请重新选择。';
+      } finally {
+        fields.disabled = submit.disabled = false;
+        button.focus({preventScroll: true});
+      }
+    });
     remove.addEventListener('click',() => {
       error.textContent = '';
       change(null);
