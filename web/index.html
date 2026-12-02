@@ -2,11 +2,12 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#f5f7fb">
-  <title>Pip</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#f5f7f3">
+  <title>会话 · Pip</title>
   <link rel="icon" href="./codex-link.png" type="image/png">
   <script src="./theme.js"></script>
+  <link rel="stylesheet" href="./workspace.css">
   <link rel="stylesheet" href="./styles.css">
   <script src="./app.js" type="module"></script>
 </head>
@@ -15,24 +16,31 @@
     <form id="pair-form" class="pair-card">
       <img class="mark" src="./codex-link.png" alt="">
       <h1>Pip</h1>
-      <p>输入 电脑上 Pip显示的 8 位配对码。</p>
-      <label for="pin">配对码</label>
-      <input id="pin" name="pin" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required>
-      <button type="submit" class="primary">连接电脑</button>
+      <p id="pair-instructions" role="status">正在连接电脑…</p>
+      <label for="pin" hidden>配对码</label>
+      <input id="pin" name="pin" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required hidden>
+      <button type="submit" class="primary" hidden>连接电脑</button>
       <p id="pair-error" class="error" role="alert"></p>
     </form>
   </main>
 
+  <div id="chat-shell" class="workspace-frame chat-shell" hidden>
+  <aside id="workspace-nav" class="workspace-rail"></aside>
   <main id="app" class="app" data-view="list" hidden>
     <aside class="sidebar">
       <header class="sidebar-head">
-        <h1 class="brand"><img class="mark" src="./codex-link.png" alt=""><span id="connected-computer">Pip</span></h1>
-        <a class="workspace-link" href="./">工作台</a>
-        <button id="desktop-controls" class="quiet settings-button icon-button" type="button" aria-label="设置" title="设置" aria-haspopup="dialog" aria-controls="desktop-dialog"><svg class="icon" aria-hidden="true"><use href="./icons.svg#settings"/></svg></button>
+        <h1>会话</h1>
         <button id="new" type="button" class="primary icon-button" aria-label="新会话"><svg class="icon" aria-hidden="true"><use href="./icons.svg#plus"/></svg><span class="new-label">新会话</span></button>
       </header>
+      <div class="engine-switch" role="group" aria-label="会话引擎">
+        <button id="engine-codex" class="tab" type="button" aria-pressed="true">Codex</button>
+        <button id="engine-antigravity" class="tab" type="button" aria-pressed="false">Antigravity</button>
+      </div>
+      <label class="thread-search"><svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#search"/></svg>
+        <input id="thread-search" aria-label="搜索当前会话列表" type="search" placeholder="搜索当前会话" autocomplete="off">
+      </label>
       <div class="list-tools">
-        <div class="tabs" aria-label="会话列表">
+        <div id="codex-filters" class="tabs" aria-label="会话列表">
           <button id="recent" class="tab" type="button" aria-pressed="true">最近</button>
           <button id="archived" class="tab" type="button" aria-pressed="false">归档</button>
         </div>
@@ -47,27 +55,33 @@
           <span id="refresh-status" role="status"></span>
         </div>
       </div>
-      <nav id="threads" class="threads" aria-label="Codex 会话"></nav>
+      <nav id="threads" class="threads" aria-label="会话列表"></nav>
       <p id="list-error" class="error sidebar-error" role="alert"></p>
     </aside>
 
     <section class="chat" aria-label="对话">
       <div id="blank" class="blank">
-        <img class="mark" src="./codex-link.png" alt="">
+        <svg class="empty-icon workspace-icon" aria-hidden="true"><use href="./icons.svg#conversation"/></svg>
         <h2>选择一条会话</h2>
-        <p>打开历史会话，或新建一条对话。</p>
+        <p id="codex-blank">打开历史会话，或新建一条对话。</p>
+        <p id="agy-blank" hidden>在 <a href="./#team">Bot 团队</a> 打开项目会话后，就可以在这里继续对话。</p>
       </div>
       <div id="conversation" class="conversation" hidden>
         <header class="chat-head">
           <button id="back" class="quiet back icon-button" type="button" aria-label="返回会话列表"><svg class="icon" aria-hidden="true"><use href="./icons.svg#chevron-left"/></svg></button>
-          <img class="mark chat-mark" src="./codex-link.png" alt="">
           <div class="chat-title">
             <h2 id="title"></h2>
             <p id="cwd"></p>
           </div>
           <button id="choose-model" class="secondary chat-model" type="button" aria-haspopup="dialog">模型</button>
+          <span id="agy-model-status" class="model-status" hidden>跟随 Antigravity</span>
           <button id="actions" class="quiet icon-button" type="button" aria-label="会话管理" title="会话管理" aria-haspopup="dialog" aria-controls="manage-dialog"><svg class="icon" aria-hidden="true"><use href="./icons.svg#dots"/></svg></button>
         </header>
+        <div id="chat-context" class="chat-context" hidden>
+          <p id="chat-bot-name" class="chat-bot-name" hidden></p>
+          <a id="return-run" class="context-link" hidden>返回运行记录</a>
+          <a id="return-bot" class="context-link" hidden>返回 Bot</a>
+        </div>
         <div id="transcript" class="transcript" tabindex="0" aria-label="对话记录">
           <button id="older" type="button" class="secondary older" hidden>加载更早消息</button>
           <div id="messages" class="messages"></div>
@@ -78,6 +92,12 @@
               <p id="run-status" class="status" role="status" hidden></p>
               <button id="stop" class="secondary" type="button" hidden>停止本轮</button>
             </div>
+            <section id="agy-permission" class="permission-request" aria-labelledby="agy-permission-title" hidden>
+              <h3 id="agy-permission-title">Antigravity 请求权限</h3>
+              <pre id="agy-permission-details" class="permission-details" hidden></pre>
+              <p id="agy-permission-instructions"></p>
+              <div id="agy-permission-options" class="permission-options"></div>
+            </section>
             <p id="chat-error" class="error" role="alert"></p>
             <button id="retry-history" class="secondary" type="button" hidden>重新读取会话</button>
             <form id="composer" class="composer">
@@ -95,6 +115,7 @@
       </div>
     </section>
   </main>
+  </div>
 
   <dialog id="image-dialog" aria-label="原图">
     <div class="image-viewer-head">
@@ -129,25 +150,6 @@
         <button class="secondary" type="button" data-close>取消</button>
         <button id="model-apply" class="primary" type="submit">确定</button>
       </div>
-    </form>
-  </dialog>
-  <dialog id="desktop-dialog" aria-labelledby="desktop-heading">
-    <form method="dialog">
-      <h2 id="desktop-heading">设置</h2>
-      <div class="appearance-setting">
-        <label for="appearance">外观</label>
-        <select id="appearance">
-          <option value="system">跟随系统</option>
-          <option value="light">浅色</option>
-          <option value="dark">深色</option>
-        </select>
-      </div>
-      <h3 class="desktop-section" id="desktop-computer-heading">电脑上的 Codex</h3>
-      <p id="desktop-status" role="status" aria-live="polite"></p>
-      <button id="desktop-start" class="secondary" type="button">启动 Codex</button>
-      <button id="desktop-restart" class="secondary" type="button">重启 Codex…</button>
-      <button id="desktop-confirm" class="primary" type="button" hidden>确认重启</button>
-      <button class="secondary" value="close">关闭</button>
     </form>
   </dialog>
   <dialog id="manage-dialog" aria-labelledby="manage-heading">

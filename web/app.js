@@ -1,10 +1,8 @@
 import { messageMarkdown } from './message-markdown.mjs';
+import { workspaceNav } from './workspace.js';
 
 const $ = (id) => document.getElementById(id);
-// WebKit exposes a separate pinch gesture on touch devices.
-for (const type of ['gesturestart', 'gesturechange']) {
-  document.addEventListener(type, event => event.preventDefault(), { passive: false });
-}
+workspaceNav('chat');
 let markdown;
 let markdownRequest;
 const renderedMessages = new WeakMap();
@@ -23,14 +21,40 @@ const messageClock = new Intl.DateTimeFormat('zh-CN', {
 const messageDateTime = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
+const params = new URLSearchParams(location.search);
+const isId = value => /^(?:agy-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value || '');
+const sourceRun = isId(params.get('run')) ? params.get('run') : null;
+const sourceThread = params.get('thread');
+const engineNames = { codex: 'Codex', antigravity: 'Antigravity' };
+const engineForThread = id => id?.startsWith('agy-') ? 'antigravity' : 'codex';
+function engineForLocation() {
+  const query = new URLSearchParams(location.search);
+  const id = query.get('thread');
+  return isId(id) ? engineForThread(id) : query.get('engine') === 'antigravity' ? 'antigravity' : 'codex';
+}
+function chatUrl(engine, thread, run) {
+  const query = new URLSearchParams();
+  if (engine === 'antigravity') query.set('engine', engine);
+  if (thread) query.set('thread', thread);
+  if (run) query.set('run', run);
+  return location.pathname + (query.size ? '?' + query : '');
+}
 const state = {
-  archived: false, threads: [], projects: [], workspace: '', selected: null, turns: [],
+  engine: engineForLocation(), archived: false, threads: [], projects: { codex: [], antigravity: [] },
+  workspace: '', selected: null, turns: [], bot: null, hasModelOptions: null,
+  currentModelName: '', supportsImages: null, permissionSending: null,
   cursor: null, events: null, reconnect: null, run: null, selection: 0, refreshing: 0, conversationRequest: null,
   sending: false, stopping: false, steered: false, chatLoading: false, readingImages: false, attachments: [],
 };
 const isRunning = (run) => run?.status === 'starting' || run?.status === 'inProgress';
+const selectedArchived = () => state.selected?.archived ?? state.archived;
+const selectedAntigravity = () => state.engine === 'antigravity';
+const canAttachImage = () => !selectedAntigravity() || (state.supportsImages ?? state.selected?.supportsImages) === true;
+const projectsPath = engine => '/api/projects' + (engine === 'antigravity' ? '?engine=antigravity' : '');
 const threadPath = (id, action = '') => '/api/threads/' + id + (action ? '/' + action : '');
 const remotePage = location.pathname.startsWith('/link/');
+const desktopPage = navigator.userAgent.includes('PipDesktop/1.0');
+const canChoosePermission = desktopPage && !remotePage;
 let connectionRetry;
 const viewId = [...crypto.getRandomValues(new Uint8Array(12))]
   .map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -207,9 +231,10 @@ function setThreadRun(run) {
 
 function renderList() {
   const focusedId = document.activeElement?.dataset.threadId;
+  const query = $('thread-search').value.trim().toLocaleLowerCase();
   const ordered = state.archived ? state.threads : [...state.threads].sort((left, right) =>
     Number(right.status === 'active') - Number(left.status === 'active') || right.updatedAt - left.updatedAt);
-  const rows = ordered.map((thread) => {
+  const rows = ordered.filter(thread => [thread.title, thread.cwd].join(' ').toLocaleLowerCase().includes(query)).map((thread) => {
     const button = element('button', 'thread');
     button.type = 'button';
     button.dataset.threadId = thread.id;
@@ -227,8 +252,9 @@ function renderList() {
     button.append(title, sub, arrow);
     return button;
   });
-  $('threads').replaceChildren(...(rows.length ? rows
-    : [element('p', 'empty', state.archived ? '暂无归档会话' : '暂无会话')]));
+  const empty = query ? '没有匹配的会话' : state.archived ? '暂无归档会话' :
+    selectedAntigravity() ? '暂无 Antigravity 会话。在 Bot 团队打开一个项目会话。' : '暂无会话';
+  $('threads').replaceChildren(...(rows.length ? rows : [element('p', 'empty', empty)]));
   if (focusedId) rows.find((row) => row.dataset.threadId === focusedId)?.focus({ preventScroll: true });
 }
 
@@ -237,7 +263,9 @@ async function refreshList(background = false) {
   if (background && listPending) return;
   listPending = true;
   const seq = ++state.refreshing;
-  const path = '/api/threads?' + (state.archived ? 'archived=1' : 'limit=' + recentLimit.value);
+  const query = new URLSearchParams(state.archived ? { archived: '1' } : { limit: recentLimit.value });
+  if (selectedAntigravity()) query.set('engine', state.engine);
+  const path = '/api/threads?' + query;
   try {
     const result = await api(path);
     if (seq !== state.refreshing) return;
@@ -254,49 +282,89 @@ async function refreshList(background = false) {
   }
 }
 
-function showGate(checking = false) {
+function showGate() {
   clearTimeout(connectionRetry);
   connectionRetry = undefined;
   clearImageCache();
   setComputerName('');
-  if (remotePage) {
-    const form = $('pair-form');
-    form.querySelector('p').textContent = checking ? '正在连接电脑…' :
-      '请在电脑控制面板打开远程访问，生成二维码并用这部手机扫码。';
-    for (const item of form.querySelectorAll('label,input,button')) item.hidden = true;
-  }
+  $('pair-instructions').textContent = desktopPage ? '请从 Pip 菜单选择「重新连接工作台」。' :
+    remotePage ? '请在电脑控制面板打开远程访问，生成二维码并用这部手机扫码。' :
+      '输入电脑上的 Pip 显示的 8 位配对码。';
+  const needsPin = !desktopPage && !remotePage;
+  for (const item of $('pair-form').querySelectorAll('label,input,button')) item.hidden = !needsPin;
   clearInterval(presenceTimer);
   presenceTimer = undefined;
   clearSelection();
   document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
   $('app').hidden = true;
+  $('chat-shell').hidden = true;
   $('gate').hidden = false;
 }
 
-let requestedThread = new URLSearchParams(location.search).get('thread');
 function showApp() {
   $('gate').hidden = true;
   $('app').hidden = false;
+  $('chat-shell').hidden = false;
   startPresence();
-  if (!state.selected && requestedThread && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestedThread)) {
-    const id = requestedThread;
-    requestedThread = null;
-    history.replaceState(null, '', location.pathname);
-    void openThread({ id, title: '' });
-  } else if (history.state?.codexThread && !state.selected) restoreThread();
+  updateListControls();
+  const thread = new URLSearchParams(location.search).get('thread');
+  if (isId(thread) && !history.state?.chatThread && !history.state?.codexThread) {
+    history.replaceState(null, '', chatUrl(state.engine));
+    void openThread({ id: thread, title: '' });
+  } else {
+    restoreRoute();
+  }
 }
 
 function updateChatLocation() {
-  $('cwd').textContent = [computerName, state.selected?.cwd].filter(Boolean).join(' · ');
+  const cwd = state.selected?.cwd || '';
+  const project = state.bot && state.projects[state.engine].find(({ id }) => id === state.selected?.projectId);
+  const folder = state.bot && cwd ? '工作目录 ' + cwd : cwd;
+  $('cwd').textContent = project ? ['项目 ' + project.name, folder].filter(Boolean).join(' · ') : folder;
+  $('cwd').title = $('cwd').textContent;
+}
+
+function updateChatContext() {
+  const run = state.selected?.id === sourceThread ? sourceRun : null;
+  const bot = state.bot;
+  const botName = $('chat-bot-name');
+  const returnRun = $('return-run');
+  const returnBot = $('return-bot');
+  $('chat-context').hidden = !run && !bot;
+  botName.hidden = !bot;
+  const avatarPath = /^\/api\/images\/[a-f0-9]{64}\.webp$/.test(bot?.avatarUrl) ? bot.avatarUrl : '';
+  if (bot && (botName.title !== bot.name || botName.dataset.avatar !== avatarPath)) {
+    const avatar = element('span', 'chat-bot-avatar');
+    avatar.setAttribute('aria-hidden', 'true');
+    const fallback = icon('robot');
+    avatar.append(fallback);
+    if (avatarPath) {
+      const image = element('img');
+      image.alt = '';
+      image.hidden = true;
+      image.addEventListener('load', () => {
+        fallback.setAttribute('hidden', '');
+        image.hidden = false;
+      }, { once: true });
+      image.src = '.' + avatarPath;
+      avatar.append(image);
+    }
+    botName.replaceChildren(avatar, element('span', 'chat-bot-label', 'Bot · ' + bot.name));
+    botName.title = bot.name;
+    botName.dataset.avatar = avatarPath;
+  }
+  returnRun.hidden = !run;
+  if (run) returnRun.href = './#runs/' + encodeURIComponent(run);
+  else returnRun.removeAttribute('href');
+  returnBot.hidden = !bot || Boolean(run);
+  if (bot && !run) returnBot.href = './#bot/' + encodeURIComponent(bot.id);
+  else returnBot.removeAttribute('href');
 }
 
 function setComputerName(name) {
   computerName = name;
-  $('connected-computer').textContent = name || 'Pip';
-  $('connected-computer').title = name;
-  $('desktop-computer-heading').textContent = name ? '电脑上的 Codex · ' + name : '电脑上的 Codex';
-  document.title = name ? name + ' · Pip' : 'Pip';
-  updateChatLocation();
+  $('workspace-device').textContent = name || '本机服务';
+  $('workspace-device').title = name;
 }
 
 function heartbeat() {
@@ -314,30 +382,60 @@ function startPresence() {
   presenceTimer = setInterval(heartbeat, 6_000);
 }
 
+function renderPermission(permission) {
+  const row = $('agy-permission');
+  const buttons = $('agy-permission-options');
+  row.hidden = !permission;
+  if (row.dataset.requestId !== (permission?.id ?? '')) {
+    row.dataset.requestId = permission?.id ?? '';
+    $('agy-permission-title').textContent = permission?.title || 'Antigravity 请求权限';
+    const details = canChoosePermission ? permission?.details : '';
+    $('agy-permission-details').textContent = details || '';
+    $('agy-permission-details').hidden = !details;
+    $('agy-permission-instructions').textContent = canChoosePermission ? '请选择本次工具调用的权限。' :
+      '请在运行 Pip 的电脑上打开这条会话，处理本次权限请求。';
+    const choices = canChoosePermission ? (permission?.options ?? []).map(({ id, kind }) => {
+      const allow = kind === 'allow_once';
+      const button = element('button', allow ? 'primary' : 'secondary', allow ? '允许一次' : '拒绝一次');
+      button.type = 'button';
+      button.dataset.optionId = id;
+      return button;
+    }) : [];
+    buttons.replaceChildren(...choices);
+  }
+  for (const button of buttons.children) button.disabled = state.permissionSending === permission?.id;
+}
+
 function renderChat(scrollDown = false) {
   if (!state.selected) return;
   const historyUnavailable = state.chatLoading || !$('retry-history').hidden;
   $('title').textContent = state.selected.title;
   updateChatLocation();
-  const model = modelChoices.get(state.selected.id)?.name ?? state.selected.model;
+  updateChatContext();
+  const antigravity = selectedAntigravity();
+  const actor = state.bot?.name || engineNames[state.engine];
+  const model = modelChoices.get(state.selected.id)?.name || state.bot?.model || state.currentModelName || state.selected.model;
   const modelButton = $('choose-model');
   modelButton.textContent = model || '模型';
-  modelButton.setAttribute('aria-label', model ? '切换模型，当前选择 ' + model : '切换模型');
-  modelButton.title = model || '切换模型';
-  modelButton.hidden = state.archived;
-  modelButton.disabled = historyUnavailable || state.sending;
+  modelButton.setAttribute('aria-label', model ? '选择下一轮模型，当前选择 ' + model : '选择下一轮模型');
+  modelButton.title = model || '选择下一轮模型';
+  modelButton.hidden = selectedArchived() || (antigravity && state.hasModelOptions === false);
+  modelButton.disabled = historyUnavailable || state.sending || (antigravity && state.hasModelOptions === null);
+  $('agy-model-status').hidden = !antigravity || state.hasModelOptions !== false;
+  $('actions').hidden = antigravity;
   $('older').hidden = !state.cursor || state.chatLoading;
   const busy = isRunning(state.run) || state.sending;
   const status = state.run;
-  const canSteer = status?.status === 'inProgress' && Boolean(status.turnId);
-  $('run-status').textContent = status?.error || status?.notice ||
-    (busy ? (status?.status === 'starting' ? '正在连接 Codex…' :
-      state.steered ? '已提交补充指令，Codex 正在处理…' : 'Codex 正在处理…') :
+  const canSteer = !antigravity && status?.status === 'inProgress' && Boolean(status.turnId);
+  const permission = antigravity && isRunning(status) ? status.permission : null;
+  $('run-status').textContent = status?.error || (permission ? '等待 Antigravity 权限确认' : '') || status?.notice ||
+    (busy ? (status?.status === 'starting' ? '正在连接 ' + engineNames[state.engine] + '…' :
+      (state.steered ? '已提交补充指令，' : '') + actor + ' 正在处理…') :
       status?.status === 'interrupted' ? '本轮已停止，可在这条会话继续发送。' : '');
   $('run-status').hidden = !$('run-status').textContent;
   $('run-status').classList.toggle('working', busy);
-  $('composer').hidden = state.archived;
-  $('archived-note').hidden = !state.archived;
+  $('composer').hidden = selectedArchived();
+  $('archived-note').hidden = !selectedArchived();
   const sendLabel = state.sending ? '发送中' : canSteer ? '补充' : '发送';
   const showSendIcon = !state.sending && !canSteer;
   $('send-label').textContent = sendLabel;
@@ -347,10 +445,14 @@ function renderChat(scrollDown = false) {
   $('send').classList.toggle('send-arrow', showSendIcon);
   $('send').disabled = historyUnavailable || state.sending || state.stopping || state.readingImages || (busy && !canSteer);
   $('attach-image').disabled = historyUnavailable || state.sending || state.readingImages || state.attachments.length >= 3;
-  $('message').placeholder = canSteer ? '补充本轮指令' : '发送消息给 Codex';
+  $('attach-image').hidden = !canAttachImage();
+  const messageLabel = canSteer ? '补充本轮指令' : '发送消息给 ' + actor;
+  $('message').placeholder = messageLabel;
+  $('message').setAttribute('aria-label', messageLabel);
   $('stop').hidden = !isRunning(status);
   $('stop').disabled = !status?.turnId || !isRunning(status) || state.stopping;
   $('run-row').hidden = $('run-status').hidden && $('stop').hidden;
+  renderPermission(permission);
 
   const scroller = $('transcript');
   const nearEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 90;
@@ -375,7 +477,7 @@ function renderChat(scrollDown = false) {
       }
     }
   }
-  const nodes = messages.map(renderMessage);
+  const nodes = messages.map(message => renderMessage(message, actor));
   $('messages').replaceChildren(...(nodes.length ? nodes
     : [element('p', 'empty', state.chatLoading ? '正在读取会话…' : historyUnavailable ? '未能读取会话' : '还没有消息')]));
   if (scrollDown || nearEnd) scroller.scrollTop = scroller.scrollHeight;
@@ -486,12 +588,12 @@ function renderMarkdown(content, text, imageSources) {
   void markdownRequest.then(() => { if (markdown && content.isConnected) apply(); });
 }
 
-function renderMessage(message) {
+function renderMessage(message, actor) {
   const previous = renderedMessages.get(message);
-  if (previous) return previous;
+  if (previous?.actor === actor) return previous.row;
   const row = element('div', 'message ' + message.role);
   const bubble = element('article', 'bubble ' + message.role);
-  if (message.role === 'assistant') bubble.append(element('span', 'speaker', 'Codex'));
+  if (message.role === 'assistant') bubble.append(element('span', 'speaker', actor));
   for (const src of message.images ?? []) {
     bubble.append(messageImage(src));
   }
@@ -510,7 +612,7 @@ function renderMessage(message) {
     stamp.dateTime = date.toISOString();
   }
   row.append(bubble, stamp);
-  renderedMessages.set(message, row);
+  renderedMessages.set(message, { actor, row });
   return row;
 }
 
@@ -588,7 +690,7 @@ async function readAttachment(file) {
 }
 
 async function addAttachments(files) {
-  if (!files.length || state.readingImages || state.sending) return;
+  if (!files.length || !canAttachImage() || state.readingImages || state.sending) return;
   if (state.attachments.length + files.length > 3) {
     $('chat-error').textContent = '每条消息最多发送 3 张图片。';
     return;
@@ -628,6 +730,13 @@ function clearSelection() {
   state.conversationRequest = null;
   state.selection++;
   state.selected = null;
+  state.bot = null;
+  state.hasModelOptions = null;
+  state.currentModelName = '';
+  state.supportsImages = null;
+  state.permissionSending = null;
+  renderPermission(null);
+  updateChatContext();
   state.turns = [];
   state.cursor = null;
   state.run = null;
@@ -644,8 +753,7 @@ function clearSelection() {
   $('message').value = '';
   $('messages').replaceChildren();
   thumbnailObserver?.disconnect();
-  if ($('image-dialog').open) $('image-dialog').close();
-  if ($('model-dialog').open) $('model-dialog').close();
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   $('older').disabled = false;
   $('conversation').hidden = true;
   $('blank').hidden = false;
@@ -657,7 +765,18 @@ async function readLatest(id, selection, preserveOlder = false, latestOnly = fal
   const query = latestOnly ? '?latest=1' : '?stream=1';
   const result = await api(threadPath(id) + query, undefined, state.conversationRequest.signal);
   if (selection !== state.selection) return;
+  const projectId = result.thread.projectId;
+  const projectChanged = !state.bot || state.selected.projectId !== projectId;
   state.selected = result.thread;
+  state.bot = result.bot ?? null;
+  const engine = state.engine;
+  if (state.bot && projectId && projectChanged && !state.projects[engine].some(({ id }) => id === projectId)) {
+    void api(projectsPath(engine), undefined, state.conversationRequest.signal).then(({ projects }) => {
+      if (selection !== state.selection) return;
+      state.projects[engine] = projects;
+      updateChatLocation();
+    }).catch(() => {});
+  }
   const ids = new Set(result.turns.map((turn) => turn.id));
   if (preserveOlder && (latestOnly || !ids.size || state.turns.some((turn) => ids.has(turn.id)))) {
     state.turns = [...state.turns.filter((turn) => !ids.has(turn.id)), ...result.turns];
@@ -736,6 +855,7 @@ async function refreshChatHistory(id, selection, preserveOlder = true) {
     renderChat();
   }
   if (!document.hidden && !state.events) observe(id, selection);
+  if (selectedAntigravity() && state.hasModelOptions === null) void probeAntigravityModels(id, selection);
 }
 
 $('retry-history').addEventListener('click', async () => {
@@ -747,10 +867,12 @@ $('retry-history').addEventListener('click', async () => {
 });
 
 async function openThread(thread, recordHistory = true) {
+  const run = thread.id === sourceThread ? sourceRun : null;
   if (recordHistory) {
-    const route = { codexThread: thread.id, archived: state.archived };
-    if (history.state?.codexThread) history.replaceState(route, '');
-    else history.pushState(route, '');
+    const route = { chatThread: thread.id, archived: state.archived };
+    const path = chatUrl(state.engine, thread.id, run);
+    if (history.state?.chatThread || history.state?.codexThread) history.replaceState(route, '', path);
+    else history.pushState(route, '', path);
   }
   clearSelection();
   const selection = state.selection;
@@ -779,13 +901,43 @@ async function openThread(thread, recordHistory = true) {
   }
 }
 
-async function switchList(archived) {
-  clearSelection();
+function updateListControls() {
+  const antigravity = selectedAntigravity();
+  $('engine-codex').setAttribute('aria-pressed', String(!antigravity));
+  $('engine-antigravity').setAttribute('aria-pressed', String(antigravity));
+  $('new').hidden = antigravity;
+  $('codex-filters').hidden = antigravity;
+  $('recent').setAttribute('aria-pressed', String(!state.archived));
+  $('archived').setAttribute('aria-pressed', String(state.archived));
+  recentLimit.hidden = state.archived;
+  $('codex-blank').hidden = antigravity;
+  $('agy-blank').hidden = !antigravity;
+}
+
+function selectList(engine, archived) {
+  const engineChanged = state.engine !== engine;
+  if (engineChanged || state.archived !== archived) {
+    state.refreshing++;
+    listPending = false;
+    state.threads = [];
+    $('list-error').textContent = '';
+  }
+  if (engineChanged) {
+    state.workspace = '';
+    $('thread-search').value = '';
+  }
+  state.engine = engine;
   state.archived = archived;
-  state.threads = [];
-  $('recent').setAttribute('aria-pressed', String(!archived));
-  $('archived').setAttribute('aria-pressed', String(archived));
-  recentLimit.hidden = archived;
+  updateListControls();
+}
+
+async function switchList(engine, archived = false) {
+  const route = { archived };
+  const path = chatUrl(engine);
+  if (state.selected || engine === state.engine) history.replaceState(route, '', path);
+  else history.pushState(route, '', path);
+  clearSelection();
+  selectList(engine, archived);
   renderList();
   await refreshList();
 }
@@ -818,35 +970,38 @@ $('threads').addEventListener('click', (event) => {
   const thread = state.threads.find((entry) => entry.id === id);
   if (thread) void openThread(thread);
 });
-function showList() {
-  clearSelection();
-  renderList();
-  void refreshList().catch(() => {});
-}
-function restoreThread() {
-  const { codexThread, archived } = history.state;
-  state.archived = Boolean(archived);
-  $('recent').setAttribute('aria-pressed', String(!state.archived));
-  $('archived').setAttribute('aria-pressed', String(state.archived));
-  recentLimit.hidden = state.archived;
-  const thread = state.threads.find(entry => entry.id === codexThread);
-  void openThread(thread ?? { id: codexThread, title: '' }, false);
+$('thread-search').addEventListener('input', renderList);
+function restoreRoute(refresh = false) {
+  const engine = engineForLocation();
+  const archived = engine === 'codex' && Boolean(history.state?.archived);
+  const id = new URLSearchParams(location.search).get('thread');
+  selectList(engine, archived);
+  if (isId(id)) {
+    const thread = state.threads.find(entry => entry.id === id);
+    void openThread(thread ?? { id, title: '' }, false);
+  } else {
+    clearSelection();
+    renderList();
+  }
+  if (refresh) void refreshList().catch(() => {});
 }
 function backToList() {
-  if (history.state?.codexThread) history.back();
-  else showList();
+  if (history.state?.chatThread || history.state?.codexThread) history.back();
+  else void switchList(state.engine, state.archived).catch(() => {});
 }
 window.addEventListener('popstate', () => {
   if ($('app').hidden) return;
-  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  if (history.state?.codexThread) restoreThread();
-  else showList();
+  restoreRoute(true);
 });
 $('back').addEventListener('click', backToList);
+for (const engine of Object.keys(engineNames)) {
+  $('engine-' + engine).addEventListener('click', () => {
+    if (engine !== state.engine) void switchList(engine).catch(() => {});
+  });
+}
 for (const tab of ['recent', 'archived']) {
   $(tab).addEventListener('click', () => {
-    if (history.state?.codexThread) history.back();
-    void switchList(tab === 'archived').catch(() => {});
+    if (!selectedAntigravity()) void switchList('codex', tab === 'archived').catch(() => {});
   });
 }
 recentLimit.addEventListener('change', () => {
@@ -883,13 +1038,14 @@ $('refresh').addEventListener('click', async (event) => {
 });
 
 function updateWorkspaceOptions() {
-  const project = state.projects.find(({ id }) => id === $('project').value);
+  const project = state.projects.codex.find(({ id }) => id === $('project').value);
   const roots = project?.roots.length ? project.roots : [state.workspace, ...state.threads.map(({ cwd }) => cwd)];
   const known = new Set(roots);
   $('workspace').replaceChildren(...[...known].filter(Boolean).map((path) => new Option(path, path)));
 }
 
 async function openNewDialog() {
+  if (selectedAntigravity()) return;
   const load = ++projectLoad;
   const dialog = $('new-dialog');
   const select = $('project');
@@ -907,7 +1063,7 @@ async function openNewDialog() {
     if (active()) $('new-error').textContent = '项目列表读取失败，请关闭后重新打开。';
   }
   if (!active()) return;
-  state.projects = projects;
+  state.projects.codex = projects;
   select.replaceChildren(new Option('未分组', ''), ...projects.map(({ id, name }) => new Option(name, id)));
   updateWorkspaceOptions();
   select.disabled = false;
@@ -919,21 +1075,43 @@ $('new').addEventListener('click', () => { void openNewDialog(); });
 $('project').addEventListener('change', updateWorkspaceOptions);
 $('new-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  if ($('new-create').disabled) return;
+  if (selectedAntigravity() || $('new-create').disabled) return;
+  const selection = state.selection;
   void during(event.currentTarget, async () => {
     const { thread } = await api('/api/threads', {
       projectId: $('project').value || undefined,
       cwd: $('workspace').value || undefined,
     });
     $('new-dialog').close();
-    if (state.archived) await switchList(false);
+    if (selection !== state.selection) return;
+    if (state.archived) void switchList('codex').catch(() => {});
     else void refreshList().catch(() => {});
     await openThread(thread);
     $('message').focus();
   }, 'new-error');
 });
 
+function rememberAntigravityModels(result) {
+  state.hasModelOptions = Boolean(result.models.length);
+  state.currentModelName = result.models.find(({ id }) => id === result.current)?.name || '';
+  state.supportsImages = result.supportsImages;
+  if (!state.hasModelOptions) modelChoices.delete(state.selected.id);
+}
+
+async function probeAntigravityModels(id, selection) {
+  try {
+    const result = await api(threadPath(id, 'models'), undefined, state.conversationRequest.signal);
+    if (selection !== state.selection) return;
+    rememberAntigravityModels(result);
+  } catch {
+    if (selection !== state.selection) return;
+    state.hasModelOptions = undefined;
+  }
+  renderChat();
+}
+
 $('choose-model').addEventListener('click', async () => {
+  if (!state.selected || $('choose-model').disabled || $('choose-model').hidden) return;
   const { id } = state.selected;
   const load = ++modelLoad;
   const selection = state.selection;
@@ -949,9 +1127,21 @@ $('choose-model').addEventListener('click', async () => {
   try {
     const result = await api(threadPath(id, 'models'), undefined, state.conversationRequest.signal);
     if (!current()) return;
-    const activeModel = result.models.find(({ id }) => id === result.current)?.name ?? result.current;
-    $('model-current').textContent = activeModel ? '当前使用 ' + activeModel : '当前使用电脑的默认模型';
-    option.replaceChildren(new Option('沿用当前模型', ''),
+    if (selectedAntigravity()) {
+      rememberAntigravityModels(result);
+      renderChat();
+      if (!state.hasModelOptions) {
+        dialog.close();
+        return;
+      }
+    }
+    const botModel = state.bot?.model;
+    const defaultId = botModel || result.current;
+    const defaultModel = result.models.find(({ id }) => id === defaultId)?.name ?? defaultId;
+    const defaultOption = botModel ? '使用 Bot 默认模型' : selectedAntigravity() ? '跟随 Antigravity' : '沿用当前模型';
+    $('model-current').textContent = botModel ? 'Bot 默认使用 ' + defaultModel + '。手动选择仅覆盖下一轮。' :
+      defaultModel ? '沿用会话模型 ' + defaultModel : selectedAntigravity() ? '使用 Antigravity 的默认模型' : '使用电脑的默认模型';
+    option.replaceChildren(new Option(defaultOption, ''),
       ...result.models.map(({ id, name }) => new Option(name, id)));
     option.value = modelChoices.get(id)?.id ?? '';
     if (option.selectedIndex < 0) option.value = '';
@@ -973,15 +1163,16 @@ $('model-form').addEventListener('submit', (event) => {
 });
 
 $('actions').addEventListener('click', () => {
-  if (!state.selected) return;
+  if (!state.selected || selectedAntigravity()) return;
   $('name').value = state.selected.title.slice(0, 160);
   $('manage-project-path').textContent = state.selected.cwd || '未记录';
-  $('archive-action').textContent = state.archived ? '恢复' : '归档';
+  $('archive-action').textContent = selectedArchived() ? '恢复' : '归档';
   $('manage-error').textContent = '';
   $('manage-dialog').showModal();
 });
 $('manage-form').addEventListener('submit', (event) => {
   event.preventDefault();
+  if (!state.selected || selectedAntigravity()) return;
   void during(event.currentTarget, async () => {
     const id = state.selected.id;
     const name = $('name').value.trim();
@@ -995,8 +1186,9 @@ $('manage-form').addEventListener('submit', (event) => {
   }, 'manage-error');
 });
 $('archive-action').addEventListener('click', () => {
+  if (!state.selected || selectedAntigravity()) return;
   void during($('manage-form'), async () => {
-    await api(threadPath(state.selected.id, state.archived ? 'restore' : 'archive'), {});
+    await api(threadPath(state.selected.id, selectedArchived() ? 'restore' : 'archive'), {});
     $('manage-dialog').close();
     backToList();
   }, 'manage-error');
@@ -1014,11 +1206,11 @@ async function sendMessage() {
   const draft = $('message').value;
   const text = draft.trim();
   const attachments = state.attachments;
-  if ((!text && !attachments.length) || state.archived || !state.selected ||
+  if ((!text && !attachments.length) || selectedArchived() || !state.selected ||
       state.sending || state.stopping || state.chatLoading || !$('retry-history').hidden || state.readingImages) return;
   const running = isRunning(state.run);
   const turnId = state.run?.turnId;
-  if (running && (!turnId || state.run.status !== 'inProgress')) return;
+  if (running && (selectedAntigravity() || !turnId || state.run.status !== 'inProgress')) return;
   const { id } = state.selected;
   const selection = state.selection;
   sendingThreads.add(id);
@@ -1040,7 +1232,10 @@ async function sendMessage() {
       const { run, modelApplied } = await api(threadPath(id, 'send'), { ...payload, model: selectedModel?.id });
       if (modelApplied && modelChoices.get(id) === selectedModel) modelChoices.delete(id);
       if (selection === state.selection) {
-        if (modelApplied && selectedModel) state.selected.model = selectedModel.id;
+        if (modelApplied && selectedModel) {
+          state.selected.model = selectedModel.id;
+          if (selectedAntigravity()) state.currentModelName = selectedModel.name;
+        }
         if (state.run?.key !== run.key) setThreadRun(run);
       }
     }
@@ -1061,7 +1256,7 @@ async function sendMessage() {
   }
 }
 
-$('attach-image').addEventListener('click', () => $('image-picker').click());
+$('attach-image').addEventListener('click', () => { if (canAttachImage()) $('image-picker').click(); });
 $('image-picker').addEventListener('change', (event) => {
   const files = [...event.target.files];
   event.target.value = '';
@@ -1071,6 +1266,28 @@ $('image-picker').addEventListener('change', (event) => {
 $('composer').addEventListener('submit', (event) => {
   event.preventDefault();
   void sendMessage();
+});
+
+$('agy-permission-options').addEventListener('click', async (event) => {
+  const optionId = event.target.closest('button[data-option-id]')?.dataset.optionId;
+  const permission = state.run?.permission;
+  if (!canChoosePermission || !state.selected || !permission ||
+      state.permissionSending === permission.id || !permission.options.some(option => option.id === optionId)) return;
+  const { id } = state.selected;
+  const selection = state.selection;
+  state.permissionSending = permission.id;
+  $('chat-error').textContent = '';
+  renderPermission(permission);
+  try {
+    await api('/api/local-settings/antigravity-permission', { threadId: id, permissionId: permission.id, optionId });
+  } catch (error) {
+    if (selection === state.selection) $('chat-error').textContent = error.message;
+  } finally {
+    if (selection === state.selection && state.permissionSending === permission.id) {
+      state.permissionSending = null;
+      renderChat();
+    }
+  }
 });
 
 $('stop').addEventListener('click', async () => {
@@ -1151,56 +1368,7 @@ setInterval(() => {
   }
 }, 12000);
 
-const desktopDialog = $('desktop-dialog');
-let desktopWatch = 0;
-let desktopTimer;
-
-function desktopView(message, mode) {
-  $('desktop-status').textContent = message;
-  for (const action of ['start', 'restart']) {
-    $('desktop-' + action).hidden = mode === 'confirm';
-    $('desktop-' + action).disabled = mode === 'busy';
-  }
-  $('desktop-confirm').hidden = mode !== 'confirm';
-}
-
-async function checkDesktop(action, polling = false) {
-  clearTimeout(desktopTimer);
-  const watch = ++desktopWatch;
-  if (!polling) desktopView(action ? '正在发送指令…' : '正在连接电脑…', 'busy');
-  try {
-    const job = await api('/api/desktop' + (action ? '/' + action : ''), action ? {} : undefined, AbortSignal.timeout(8000));
-    if (watch !== desktopWatch) return;
-    if (job.state !== 'running') {
-      desktopView(job.message || 'Codex 关闭或崩溃后，可以从这里启动。', 'ready');
-      if (job.state === 'done') void refreshList().catch(() => {});
-      return;
-    }
-    desktopView(job.action === 'restart' ? '正在重启，等待电脑重新连接…' : '正在启动，等待 Codex 连接…', 'busy');
-  } catch (error) {
-    if (watch !== desktopWatch) return;
-    if (error.status && error.status < 500) {
-      desktopView(error.status === 404 ? '请更新电脑上的 Pip。' : error.message, 'busy');
-      return;
-    }
-    desktopView('暂时无法确认电脑状态，正在重新连接…', 'busy');
-  }
-  desktopTimer = setTimeout(() => void checkDesktop(undefined, true), 2500);
-}
-
-$('desktop-controls').addEventListener('click', () => {
-  desktopDialog.showModal();
-  void checkDesktop();
-});
-desktopDialog.addEventListener('close', () => { desktopWatch++; clearTimeout(desktopTimer); });
-$('desktop-start').addEventListener('click', () => void checkDesktop('start'));
-$('desktop-restart').addEventListener('click', () => {
-  desktopView('重启会关闭电脑上的 Codex，可能中断正在执行的任务。手机会短暂断开。', 'confirm');
-});
-$('desktop-confirm').addEventListener('click', () => void checkDesktop('restart'));
-
 if (remotePage) {
-  showGate(true);
   if (window.isSecureContext && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(error => console.warn('远程应用注册失败', error));
   }
@@ -1218,9 +1386,11 @@ async function connectApp() {
     void refreshList().catch(() => {});
   } catch (error) {
     if (error.status === 401) { $('pair-error').textContent = ''; return; }
-    if (remotePage && (!error.status || error.status >= 500 || error.status === 429)) {
-      $('pair-form').querySelector('p').textContent = '暂时连不上电脑，正在等待重新连接…';
+    if ((remotePage || desktopPage) && (!error.status || error.status >= 500 || error.status === 429)) {
+      $('pair-instructions').textContent = '暂时连不上电脑，正在等待重新连接…';
       connectionRetry = setTimeout(() => { if (!document.hidden) void connectApp(); }, 3000);
+    } else {
+      $('pair-instructions').textContent = '暂时连不上电脑，请确认 Pip 已启动后重试。';
     }
     $('pair-error').textContent = error.message;
   }

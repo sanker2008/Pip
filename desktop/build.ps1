@@ -44,5 +44,5 @@ $iconResources = foreach ($name in 'wifi', 'world', 'settings') {
     "/reference:$(Join-Path $OutputDirectory 'Microsoft.Web.WebView2.Core.dll')" `
     "/reference:$(Join-Path $OutputDirectory 'Microsoft.Web.WebView2.WinForms.dll')" `
     /reference:System.Net.Http.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:Microsoft.VisualBasic.dll `
-    (Join-Path $PSScriptRoot 'CodexLink.cs') (Join-Path $PSScriptRoot 'RemotePages.cs') (Join-Path $PSScriptRoot 'GlassHost.cs') (Join-Path $PSScriptRoot 'Workbench.cs')
+    (Join-Path $PSScriptRoot 'CodexLink.cs') (Join-Path $PSScriptRoot 'RemotePages.cs') (Join-Path $PSScriptRoot 'GlassHost.cs') (Join-Path $PSScriptRoot 'Workbench.cs') (Join-Path $PSScriptRoot 'DownloadTarget.cs')
 exit $LASTEXITCODE

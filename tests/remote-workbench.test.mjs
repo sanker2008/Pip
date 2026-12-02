@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import sharp from 'sharp';
 
 async function port() {
   const server = netServer().listen(0, '127.0.0.1');
@@ -75,8 +76,12 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   let cookie = '';
   const remote = (path,method='GET',body) => new Promise((resolve,reject) => {
     const req = httpsRequest(new URL(path,prefix),{method,ca,headers:{ Origin:origin,Cookie:cookie,'Content-Type':'application/json' }},res => {
-      const chunks=[]; res.on('data', chunk=>chunks.push(chunk)).on('error',reject).on('end',()=>resolve({
-        status:res.statusCode, cookies:res.headers['set-cookie'], data:JSON.parse(Buffer.concat(chunks)) }));
+      const chunks=[];
+      res.on('data', chunk=>chunks.push(chunk)).on('error',reject).on('end',()=>{
+        const bytes = Buffer.concat(chunks), type = res.headers['content-type'];
+        resolve({ status:res.statusCode, cookies:res.headers['set-cookie'], type,
+          data:type?.startsWith('image/') ? bytes : JSON.parse(bytes) });
+      });
     });
     req.on('error',reject).end(body===undefined?undefined:JSON.stringify(body));
   });
@@ -86,7 +91,14 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   const approved = await manage('/approve/' + claim.data.code);
   const paired = await remote('pair/complete','POST'); assert.equal(paired.status,200);
   cookie = paired.cookies[0].split(';')[0];
-  const created = await remote('api/workbench/bots','POST',{name:'编辑'}); assert.equal(created.status,200);
+  const png = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#2d6ddd' } }).png().toBuffer();
+  const avatar = 'data:image/png;base64,' + png.toString('base64');
+  const created = await remote('api/workbench/bots','POST',{name:'编辑',avatar}); assert.equal(created.status,200);
+  const avatarRoute = '.' + created.data.avatarUrl;
+  const image = await remote(avatarRoute);
+  assert.equal(image.status,200);
+  assert.equal(image.type,'image/webp');
+  assert.equal((await sharp(image.data).metadata()).width,40);
   const route = 'api/workbench/bots/' + created.data.id;
   assert.equal((await remote(route,'PATCH',{name:'编剧'})).data.name,'编剧');
   const { pin } = JSON.parse(await readFile(join(dir,'pairing-' + webPort + '.json')));
@@ -94,6 +106,8 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   const lanCookie = lanPair.headers.getSetCookie()[0].split(';')[0];
   const local = await fetch(base+'/api/workbench',{headers:{Cookie:lanCookie}}).then(r=>r.json());
   assert.equal(local.bots[0].name,'编剧');
+  assert.equal(local.bots[0].avatarUrl,created.data.avatarUrl);
+  assert.equal((await remote(route,'PATCH',{avatar:null})).data.avatarUrl,null);
   assert.equal((await remote('api/workbench/tasks','POST',{botId:created.data.id,title:'每日剧本',prompt:'写剧本',
     schedule:{kind:'daily',time:'23:59'},enabled:false})).status,200);
   assert.equal((await remote(route,'DELETE')).status,200);

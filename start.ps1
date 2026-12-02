@@ -16,11 +16,11 @@ function Read-RestartState([string]$file) {
 if ($RestartSharedBackend) {
     $previousFile = Join-Path $PSScriptRoot ".runtime/service-$Port.json"
     $previous = Read-RestartState $previousFile
+    $webState = Read-RestartState (Join-Path $PSScriptRoot ".runtime/web-$Port.json")
     if ($previous) {
         # Older backends stored just the control token. Recover arguments from
         # this project's running Node process before stopping it for the upgrade.
-        $webFile = Join-Path $PSScriptRoot ".runtime/web-$Port.json"
-        if (-not $previous.workspace -and ($webState = Read-RestartState $webFile) -and $webState.pid) {
+        if (-not $previous.workspace -and $webState.pid) {
             $backend = Get-CimInstance Win32_Process -Filter ("ProcessId=" + [int]$webState.pid) -ErrorAction SilentlyContinue
             $entry = [regex]::Escape((Join-Path $PSScriptRoot 'server.mjs'))
             $argsPattern = '(?:^|\s)"?' + $entry + '"?\s+--host\s+\S+\s+--port\s+' + $Port +
@@ -41,10 +41,7 @@ if ($RestartSharedBackend) {
         }
     }
     & (Join-Path $PSScriptRoot 'stop.ps1') -Port $Port -SharedBackend
-    for ($attempt = 0; $attempt -lt 20; $attempt++) {
-        if (-not (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) { break }
-        Start-Sleep -Milliseconds 150
-    }
+    if ($webState.gatewayPid) { Wait-Process -Id $webState.gatewayPid -Timeout 3 -ErrorAction SilentlyContinue }
 }
 
 & node (Join-Path $PSScriptRoot 'lib/service-control.mjs') start $Port $Address
@@ -56,9 +53,6 @@ if (-not $Workspace) {
     New-Item -ItemType Directory -Force -Path $Workspace | Out-Null
 }
 if ($Background) {
-    if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
-        throw "Port $Port is already in use."
-    }
     $runtimeDir = Join-Path $PSScriptRoot '.runtime'
     New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
     $arguments = @(
@@ -120,12 +114,9 @@ if (-not $CodexExe) {
     }
 }
 
-if (-not $CodexExe) {
-    throw 'Could not find codex.exe. Pass -CodexExe with the full path to the Codex binary.'
-}
-
 $workspacePath = (Resolve-Path -LiteralPath $Workspace).ProviderPath
-$serverArgs = @('--host', $Address, '--port', $Port, '--workspace', $workspacePath, '--codex', $CodexExe)
+$serverArgs = @('--host', $Address, '--port', $Port, '--workspace', $workspacePath)
+if ($CodexExe) { $serverArgs += @('--codex', $CodexExe) }
 if (-not $codexOverride) { $serverArgs += '--auto-codex' }
 & node (Join-Path $PSScriptRoot 'server.mjs') @serverArgs
 exit $LASTEXITCODE

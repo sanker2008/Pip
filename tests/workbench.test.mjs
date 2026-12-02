@@ -4,7 +4,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import sharp from 'sharp';
 import { HttpError } from '../lib/conversations.mjs';
+import { ImageStore } from '../lib/images.mjs';
 import { Workbench } from '../lib/workbench.mjs';
 
 class Threads {
@@ -47,7 +49,8 @@ async function setup(t) {
   t.after(() => rm(dir, { recursive: true, force: true }));
   const clock = { value: new Date(2026, 9, 19, 8, 25).getTime() };
   const threads = new Threads();
-  const options = { file: join(dir, 'work.json'), conversations: threads, workspace: dir, now: () => clock.value };
+  const options = { file: join(dir, 'work.json'), conversations: threads, imageStore: new ImageStore(join(dir, 'images')),
+    workspace: dir, now: () => clock.value };
   const work = new Workbench(options);
   const api = (method, path, data) => work.request(method, '/api/workbench' + path, data);
   const bot = await api('POST', '/bots', {
@@ -58,6 +61,71 @@ async function setup(t) {
   });
   return { options, clock, threads, work, bot, api, task };
 }
+
+test('Bot avatars are normalized, survive ordinary edits and restart, and can be replaced or removed', async t => {
+  const { api, bot, work, options } = await setup(t);
+  const png = async background => 'data:image/png;base64,' + (await sharp({ create: {
+    width: 440, height: 320, channels: 3, background,
+  } }).png().toBuffer()).toString('base64');
+  const avatar = await png('#0055cc');
+  const added = await api('POST', '/bots', { name: 'Editor', engine: 'antigravity', avatar });
+  assert.match(added.avatarUrl, /^\/api\/images\/[a-f0-9]{64}\.webp$/);
+  const image = await options.imageStore.read(added.avatarUrl.split('/').at(-1));
+  assert.equal(image.type, 'image/webp');
+  const { width, height } = await sharp(image.bytes).metadata();
+  assert.deepEqual([width, height], [256, 256]);
+
+  assert.equal(bot.avatarUrl, undefined);
+  const path = '/bots/' + bot.id;
+  await api('PATCH', path, { avatar });
+  const { threadId } = await api('POST', '/bindings', { botId: bot.id });
+  assert.equal(work.botForThread(threadId).avatarUrl, added.avatarUrl);
+  assert.equal((await api('PATCH', path, { name: 'Writer' })).avatarUrl, added.avatarUrl);
+  const badImage = 'data:image/png;base64,iVBORw0KGgo=';
+  await assert.rejects(api('PATCH', path, { name: 'Invalid', avatar: badImage }), { status: 400 });
+  const reopened = new Workbench(options);
+  assert.equal(reopened.botForThread(threadId).name, 'Writer');
+  assert.equal(reopened.botForThread(threadId).avatarUrl, added.avatarUrl);
+
+  const patched = await reopened.request('PATCH', '/api/workbench' + path, { avatar: await png('#cc5500') });
+  assert.notEqual(patched.avatarUrl, added.avatarUrl);
+  await reopened.request('PATCH', '/api/workbench' + path, { avatar: null });
+  assert.equal(new Workbench(options).botForThread(threadId).avatarUrl, null);
+});
+
+test('Antigravity work resolves its own project, exposes permission waiting and reconciles through the same engine', async t => {
+  const { options, threads, bot: codex } = await setup(t);
+  const antigravity = new Threads();
+  const project = { id: 'agy-project', name: '新剧', root: options.workspace, roots: [options.workspace] };
+  const work = new Workbench({ ...options, antigravity, agyProjects: { get: id => id === project.id ? project : null } });
+  const api = (method, path, data) => work.request(method, '/api/workbench' + path, data);
+  const bot = await api('POST', '/bots', { name: '编剧', engine: 'antigravity', instructions: '输出中文。' });
+  await assert.rejects(api('PATCH', '/bots/' + bot.id, { engine: 'codex' }), { status: 409 });
+  await assert.rejects(api('POST', '/bots', { name: '编剧', engine: 'antigravity', skills: ['codex'] }), { status: 400 });
+  await assert.rejects(api('POST', '/bindings', { botId: bot.id, projectId: 'series' }), { status: 404 });
+  await assert.rejects(api('POST', '/bindings', { botId: bot.id, projectId: project.id, cwd: join(options.workspace, 'elsewhere') }),
+    { status: 400 });
+  const binding = await api('POST', '/bindings', { botId: bot.id, projectId: project.id });
+  assert.equal(binding.cwd, project.root);
+  const task = await api('POST', '/tasks', { botId: bot.id, projectId: project.id, title: '开场', prompt: '写开场', schedule: { kind: 'now' } });
+  await work.tick();
+  const call = antigravity.sends[0];
+  assert.equal(call.id, binding.threadId);
+  assert.equal(call.options.instructions, '输出中文。');
+  assert.equal(threads.sends.length, 0);
+  assert.equal(work.botForThread(binding.threadId).engine, 'antigravity');
+  await api('POST', '/tasks', { botId: codex.id, title: '旧引擎', prompt: '仍使用 Codex', schedule: { kind: 'now' } });
+  await work.tick();
+  assert.equal(threads.sends.length, 1);
+  call.turn.permission = { id: 'one', details: 'desktop only' };
+  const waiting = work.snapshot().runs.find(run => run.id === task.runId);
+  assert.equal(waiting.waitingForPermission, true);
+  assert.equal(waiting.permission, undefined);
+  await api('POST', '/runs/' + task.runId + '/stop');
+  assert.deepEqual(antigravity.stopped, [call.turn.id]);
+  await work.tick();
+  assert.equal(work.snapshot().runs.find(run => run.id === task.runId).status, 'interrupted');
+});
 
 test('role, model and skills follow the Bot, each project root has a stable chat and each run links to its own output', async t => {
   const { api, bot, work, threads, task, options } = await setup(t);
@@ -85,12 +153,31 @@ test('role, model and skills follow the Bot, each project root has a stable chat
   await work.tick();
   const completed = work.snapshot().runs[0];
   assert.equal(completed.taskId, assigned.id);
+  assert.equal(completed.id, assigned.runId);
   assert.equal(completed.cwd, '/scripts');
   assert.equal(completed.result, '场景三：雨夜');
   assert.equal(completed.turnId, call.turn.id);
   assert.equal(completed.status, 'completed');
   work.close();
   assert.equal(new Workbench(options).snapshot().runs[0].result, completed.result);
+});
+
+test('changing a schedule to immediate returns the exact new run without persisting a run pointer on the task', async t => {
+  const { api, options, task } = await setup(t);
+  const daily = await task({ kind: 'daily', time: '09:30' });
+  assert.equal(daily.runId, undefined);
+  const path = '/tasks/' + daily.id;
+  const started = await api('PATCH', path, { schedule: { kind: 'now' } });
+  assert.equal(started.id, daily.id);
+
+  const laterEdit = await api('PATCH', path, { title: '修订稿', schedule: { kind: 'now' } });
+  assert.equal(laterEdit.runId, undefined);
+  const { runs, tasks } = new Workbench(options).snapshot();
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].id, started.runId);
+  assert.equal(runs[0].taskId, daily.id);
+  assert.equal(runs[0].status, 'queued');
+  assert.equal(tasks[0].runId, undefined);
 });
 
 test('daily catch-up is queued once after downtime, with the next occurrence preserved across restart', async t => {
@@ -227,7 +314,7 @@ test('lost ACK is recovered using the exact client message ID, including after a
 });
 
 test('an archived Bot binding reopens on a fresh thread and its prior work still links to the archived original', async t => {
-  const { api, work, bot, task, threads } = await setup(t);
+  const { api, work, bot, task, threads, options } = await setup(t);
   await task();
   await work.tick();
   const original = work.snapshot().bindings[0];
@@ -241,6 +328,30 @@ test('an archived Bot binding reopens on a fresh thread and its prior work still
   assert.equal(work.snapshot().bindings.length, 1);
   assert.equal(previous.archived, true);
   assert.equal(work.snapshot().runs[0].threadId, original.threadId);
+
+  assert.equal(work.botForThread(replacement.threadId).id, bot.id);
+  assert.equal(new Workbench(options).botForThread(original.threadId).id, bot.id);
+  const olderState = JSON.parse(await readFile(options.file, 'utf8'));
+  delete olderState.bindings[0].previousThreadIds;
+  await writeFile(options.file, JSON.stringify(olderState));
+  assert.equal(new Workbench(options).botForThread(original.threadId).id, bot.id);
+});
+
+test('an older project chat with no recorded run keeps the latest Bot settings while the Bot exists', async t => {
+  const { api, work, bot, threads, options } = await setup(t);
+  const original = await api('POST', '/bindings', { botId: bot.id });
+  threads.threads.get(original.threadId).archived = true;
+  const replacement = await api('POST', '/bindings', { botId: bot.id });
+  threads.threads.get(replacement.threadId).archived = true;
+  const active = await api('POST', '/bindings', { botId: bot.id });
+  assert.deepEqual(active.previousThreadIds, [original.threadId, replacement.threadId]);
+  const patch = { model: 'updated-model', skills: ['rewrite'], instructions: '从第三幕开始改稿。' };
+  await api('PATCH', '/bots/' + bot.id, patch);
+  assert.deepEqual(new Workbench(options).botForThread(original.threadId), { ...bot, ...patch });
+  assert.equal(work.botForThread(randomUUID()), null);
+  await api('DELETE', '/bots/' + bot.id);
+  assert.equal(work.botForThread(original.threadId), null);
+  assert.equal(work.botForThread(active.threadId), null);
 });
 
 test('many simultaneously due roles stay queued until capacity frees, even with overlapping scheduler ticks', async t => {

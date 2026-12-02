@@ -1,0 +1,88 @@
+:root {
+  color-scheme: light;
+  font: 14px/1.55 Geist, "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --canvas: #f5f7f3;
+  --surface: #fff;
+  --ink: #152820;
+  --muted: #52645b;
+  --line: #e1e7e0;
+  --edge: #cbd7ce;
+  --accent: #164c3a;
+  --on-accent: #fff;
+  --accent-hover: #22644d;
+  --wash: #e8f0ea;
+  --soft: #f0f3ee;
+  --focus: #287259;
+  --danger: #a02b35;
+  --danger-soft: #fbecef;
+  --warning: #77520c;
+  --warning-soft: #faf1db;
+  --shadow: 0 1px 2px #15282008, 0 4px 10px #15282005;
+  --radius: 12px;
+  --rail-width: 210px;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #141e19;
+  --surface: #1c2922;
+  --ink: #e8f2eb;
+  --muted: #adbdaf;
+  --line: #34453b;
+  --edge: #536b5a;
+  --accent: #a1d4ba;
+  --on-accent: #153125;
+  --accent-hover: #c1e8d2;
+  --wash: #2a4335;
+  --soft: #23332a;
+  --focus: #a1d4ba;
+  --danger: #ffb6bb;
+  --danger-soft: #4a2d32;
+  --warning: #f1d396;
+  --warning-soft: #423622;
+  --shadow: 0 1px 3px #0003;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ink); background: var(--canvas); }
+:where(a, button, input, textarea, select, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.workspace-frame { min-height: 100dvh; display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); }
+.workspace-rail {
+  position: sticky; top: 0; height: 100dvh; min-height: 0; z-index: 2;
+  display: flex; flex-direction: column; gap: 22px; padding: 22px 14px 14px;
+  border-inline-end: 1px solid var(--line); background: var(--surface);
+}
+.workspace-brand { display: flex; align-items: center; gap: 10px; padding-inline: 8px; color: var(--ink); font-size: 23px; font-weight: 720; letter-spacing: -.045em; text-decoration: none; }
+.workspace-brand img { display: block; flex: none; }
+.workspace-pages { display: flex; flex-direction: column; flex: 1; gap: 4px; }
+.workspace-pages a {
+  display: flex; align-items: center; gap: 11px; min-height: 41px;
+  border-radius: 8px; padding: 7px 11px; color: var(--muted); text-decoration: none; font-weight: 620;
+}
+.workspace-pages a:hover { color: var(--ink); background: var(--soft); }
+.workspace-pages a[aria-current="page"] { background: var(--accent); color: var(--on-accent); }
+.workspace-icon { display: inline-block; vertical-align: middle; width: 18px; height: 18px; flex: none; }
+.workspace-utility { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.workspace-connection {
+  display: flex; align-items: center; gap: 8px; padding: 9px 11px; margin-top: -15px;
+  color: var(--muted); background: var(--soft); border-radius: 8px; font-size: 12px;
+}
+.workspace-connection span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.workspace-connection i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.workspace-connection[data-offline] i { background: var(--warning); }
+.workspace-skip { position: fixed; top: 8px; left: 8px; z-index: 5; padding: 8px 12px; color: var(--ink); background: var(--surface); transform: translateY(-150%); }
+.workspace-skip:focus { transform: none; }
+@media (max-width: 1050px) and (min-width: 761px) {
+  :root { --rail-width: 176px; }
+}
+@media (max-width: 760px) {
+  .workspace-frame { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+  .workspace-rail {
+    position: fixed; inset: auto 0 0; height: auto; display: block; padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
+    border: 0; border-top: 1px solid var(--line);
+  }
+  .workspace-brand, .workspace-connection { display: none; }
+  .workspace-pages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; min-height: 60px; }
+  .workspace-pages a { flex-direction: column; justify-content: center; gap: 3px; padding: 4px 1px; min-height: 52px; font-size: 10px; }
+  .workspace-pages a[aria-current="page"] { background: var(--wash); color: var(--accent); }
+  .workspace-utility { display: contents; }
+}

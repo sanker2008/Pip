@@ -1,0 +1,7 @@
+{
+  "display_name": "Pip Desktop",
+  "description": "Accept conversation start requests from Pip on this computer.",
+  "command": "node",
+  "args": ["bridge.mjs"],
+  "restart_policy": "on-failure"
+}

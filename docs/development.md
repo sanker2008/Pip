@@ -1,0 +1,47 @@
+# Pip 开发与会话验证
+
+## 本地启动
+
+安装 Node.js 22 或以上，并在运行 Pip 的用户环境中安装、登录要测试的执行引擎。Antigravity 可用 `agy acp --login` 登录。运行完整测试需要 PATH 中有 `openssl`，Windows 可以临时把 Git for Windows 自带的 OpenSSL 所在目录加入当前终端的 PATH。
+
+```sh
+npm ci
+npm run check
+npm test
+npm start -- --host 127.0.0.1 --port 18766 --workspace .
+```
+
+打开终端显示的实际监听地址，用终端显示的八位配对码连接。调试已有安装时，给源码实例设置独立的 `PIP_RUNTIME_DIR`，并选用空闲端口与临时项目目录。独立运行目录保存 Pip 的状态。两套引擎仍使用当前系统用户的登录状态，会写入各自的测试会话。桌面构建、共享 Codex 入口和系统要求见[桌面工作台](desktop.md)。
+
+## 会话与任务经过哪些模块
+
+| 环节 | 入口与职责 |
+| --- | --- |
+| 会话页面 | [`web/app.js`](../web/app.js) 根据当前引擎加载列表。会话内用 SSE 接收完整运行状态和增量补丁。草稿按会话 ID 保存，页面刷新后可恢复。 |
+| HTTP 路由 | [`server.mjs`](../server.mjs) 的 `/api/threads` 和 `/api/projects` 用 `engine=antigravity` 选择 Antigravity，缺省选择 Codex。带会话 ID 的操作与 `/api/events` 按 ID 路由，Pip 的 Antigravity ID 带 `agy-` 前缀。 |
+| Codex | [`lib/conversations.mjs`](../lib/conversations.mjs) 通过 [`lib/codex.mjs`](../lib/codex.mjs) 接入共享 App Server。App Server 管理会话、项目与历史。正在生成时，实时运行状态与分页历史分别读取，首轮历史尚未写入时仍可接收 SSE。 |
+| Antigravity | [`lib/agy-acp.mjs`](../lib/agy-acp.mjs) 启动官方 `agy acp` 并经标准输入输出交换 JSON-RPC。[`lib/agy-conversations.mjs`](../lib/agy-conversations.mjs) 保存 Pip 会话与 ACP 会话 ID 的对应关系。重启后优先用 `session/resume`，根据 CLI 声明的能力也可用 `session/load`。模型和图片能力取自 ACP，权限选择仅在 Pip 本机桌面会话中提供。 |
+| Bot 派工 | [`lib/workbench.mjs`](../lib/workbench.mjs) 按 Bot、项目和工作目录复用会话。任务带独立的运行 ID。重启后用已记录的轮次或客户端消息 ID 对账，提交结果未知时保留状态供核对，避免重复派工。 |
+| 桌面交接 | [Pip Desktop Sidecar](../integrations/antigravity-sidecar/README.md) 将首条消息交给绑定的 Antigravity 桌面项目，之后在 Antigravity 桌面续聊。该入口与 Pip 内的 ACP 会话各自维护。 |
+
+默认源码运行目录为 `.runtime/`。`workbench-<port>.json` 保存 Bot、项目绑定、安排与运行记录。`agy-projects-<port>.json` 和 `agy-threads-<port>.json` 分别保存 Pip 的 Antigravity 项目及历史。保留同一运行目录和端口，便于重启后读取原记录。
+
+## 用真实引擎复测
+
+1. 从浏览器配对，打开「会话」，在 Codex 下新建测试会话。给出短提示，只要求返回一段固定文本。确认生成时有状态变化，回复出现在对话中，刷新后还能读到。用新会话再测一次，在运行中刷新页面，确认首轮历史尚未写入时页面仍可打开。
+2. 在「Bot 团队」建立 Antigravity Bot，绑定临时项目目录，提交立即执行的任务。确认「运行记录」收到结果，并能打开该任务对应的项目会话。切到「会话 → Antigravity」也应看到该会话。
+3. 给两条会话分别输入不同草稿。切换引擎并重开原会话，检查草稿是否各自恢复。再重启 Pip 后台，保持相同运行目录和端口，在两条原会话里各发一条短消息，确认历史和新回复都在同一条会话中。
+4. 在两套引擎各起一条测试消息，生成过程中点击「停止本轮」，确认状态离开执行中，并读回保存的中断状态。Codex 还可在测试会话验证重命名、归档和从归档恢复。
+5. 如需验证桌面交接，先用 `agy plugin validate ./integrations/antigravity-sidecar --strict` 校验插件，再按[安装说明](../integrations/antigravity-sidecar/README.md)启用并绑定测试项目。确认 Pip 显示已连接，提交首条消息后到目标项目确认实际创建的会话。
+
+提交已返回成功时，仍需核对最终状态及实际回复。Codex 的模型列表由 App Server 提供，某个模型能出现在列表中，实际调用仍取决于本机配置的供应商。遇到供应商 503，可选已实测能出回复的模型，在原会话复测。Antigravity 的已保存历史可从 Pip 回读，续聊仍取决于原 ACP 会话可恢复。
+
+## 2026 年 12 月 2 日验证记录
+
+| 范围 | 结果 |
+| --- | --- |
+| Windows 真实引擎 | Codex 和 Antigravity 都完成了首次回复、流式更新、停止和中断状态回读。重启后台后，两条原会话继续收到新回复。Codex 重命名、归档和恢复通过。Antigravity Bot 任务结果关联到原项目会话。 |
+| 浏览器 | 独立 Playwright 会话验证配对、引擎切换、草稿隔离、续聊及刷新回读，覆盖 1440 和 390 像素宽度。 |
+| 自动化与构建 | `npm run check` 通过。`npm test` 有 38 项通过，Windows 跳过 1 项 Unix socket 测试。局域网和配对 HTTPS 中继回归通过。Windows 桌面构建和下载目标测试通过。 |
+| 兼容性发现 | 修复了 Windows 的命令行启动找不到已安装 Codex，以及 Codex 首轮生成期间读取历史返回 502。本机 Codex 供应商对 `gpt-5.4-mini` 返回 503，换用可用模型后在原会话续聊成功。 |
+| 待实机验证 | Antigravity Sidecar 通过官方 CLI 严格校验与本地自动化，本机桌面交接当时未连接。macOS WKWebView、真实手机和 Antigravity 桌面权限交互仍待实机验证。 |

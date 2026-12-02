@@ -50,7 +50,7 @@ async function makeDevice(id) {
   await new Promise((resolve) => local.listen(socketPath, resolve));
   let launches = 0;
   const start = () => startDevice({ port: id, host: '127.0.0.1:8765', socketPath, gatewayToken: 'test',
-    origin, control: desktopControl(id, '127.0.0.1', () => launches++) });
+    origin, control: desktopControl(id, '127.0.0.1', () => launches++, () => 'stopped') });
   const d = { id, local, stop: start() };
   devices.push(d);
   async function manager(path = '/status', body, expected = 200) {
@@ -125,8 +125,17 @@ async function makeDevice(id) {
     assert.equal((await forwarded.json()).id, id);
     if (method !== 'GET') assert.equal((await fetch(route, { method, headers: { cookie } })).status, 403);
   }
-  assert.match(await (await get('')).text(), /Bot 工作台/);
-  assert.match(await (await get('chat')).text(), /id="send"/);
+  const workbenchPage = await (await get('')).text();
+  const chatPage = await (await get('chat')).text();
+  for (const page of [workbenchPage,chatPage]) {
+    assert.match(page, /id="workspace-nav"/);
+    assert.match(page, /href="\.\/workspace\.css"/);
+  }
+  assert.match(chatPage, /id="send"/);
+  assert.equal((await get('workspace.css')).status,200);
+  assert.equal((await get('workspace.js')).status,200);
+  assert.equal((await get('pip-settings.js')).status,200);
+  assert.equal((await get('api/local-settings')).status,404);
   const seen = (await manager()).phones[0].lastSeenAt;
   assert.ok(seen >= firstContact && seen <= Date.now());
   const secondInvite = await manager('/invite');
@@ -146,14 +155,26 @@ async function makeDevice(id) {
     assert.equal((await manager()).phones.length, 1);
     assert.equal((await get('api/threads')).status, 200);
   });
+  const desktopStatus = async () => (await get('api/desktop')).json();
+  assert.deepEqual(await desktopStatus(), { state: 'idle', desktop: 'stopped' });
+  const shared = runtimeFile('desktop', id);
+  writeState(shared, { pid: process.pid, desktop: 1 });
+  assert.equal((await desktopStatus()).desktop, 'stopped');
+  writeState(runtimeFile('web', id), { pid: process.pid });
+  assert.equal((await desktopStatus()).desktop, 'connected');
+  writeState(shared, { pid: process.pid, desktop: 0 });
+  assert.equal((await desktopStatus()).desktop, 'stopped');
   for (const action of ['start', 'restart']) {
     const [one, two] = await Promise.all([command(action), command(action)]);
     assert.equal(one.status, 202);
     const job = await one.json();
     assert.equal(job.action, action);
     assert.equal((await two.json()).id, job.id);
+    assert.equal((await desktopStatus()).state, 'running');
     writeState(runtimeFile('desktop-result', id), { id: job.id, code: action === 'start' ? 0 : 25 });
-    assert.equal((await (await get('api/desktop')).json()).state, action === 'start' ? 'done' : 'error');
+    const status = await desktopStatus();
+    assert.equal(status.state, action === 'start' ? 'done' : 'error');
+    assert.equal(status.desktop, 'stopped');
   }
   assert.equal(launches, 2);
   Object.assign(d, { manager, get, cookie, phone: approved.phones[0].id, start });

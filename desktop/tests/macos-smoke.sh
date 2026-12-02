@@ -27,5 +27,5 @@ const run = {id:randomUUID(),botId:randomUUID(),taskId:randomUUID(),cwd,title:'D
 writeFileSync(join(process.env.PIP_RUNTIME_DIR,'workbench-'+process.env.PIP_PORT+'.json'),
   JSON.stringify({version:1,bots:[],bindings:[],tasks:[],runs:[run]}));
 JS
-xcrun swiftc -swift-version 5 desktop/macos/PipApp.swift desktop/macos/Settings.swift desktop/tests/macos-download.swift -o "$scratch/smoke" -framework AppKit -framework WebKit
+xcrun swiftc -swift-version 5 desktop/macos/PipApp.swift desktop/macos/DownloadTarget.swift desktop/tests/macos-download.swift -o "$scratch/smoke" -framework AppKit -framework WebKit
 "$node" "$service/desktop/macos/host.mjs" open | "$scratch/smoke" "$scratch/saved.txt"

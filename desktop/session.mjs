@@ -21,15 +21,24 @@ export async function control(action, port, address) {
         } catch (err) { reject(err); }
       });
     });
-    req.setTimeout(5000, () => req.destroy(Error('本机服务响应超时。')));
+    req.setTimeout(action === 'enable-lan' ? 16000 : action === 'apply-web' ? 12000 : 5000,
+      () => req.destroy(Error('本机服务响应超时。')));
     req.on('error', reject).end(body);
   });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const result = await control('desktop-session', Number(process.argv[2]));
-    if (!/^codex_lan=[a-f0-9]{64};/.test(result.cookie)) throw Error('本机会话无效。');
-    process.stdout.write(result.cookie.split(';')[0].slice('codex_lan='.length));
+    const port = Number(process.argv[2]);
+    const action = process.argv[3];
+    if (action === 'apply-web' || action === 'enable-lan') {
+      const { url } = await control(action, port);
+      if (!/^http:\/\/(?:\d{1,3}\.){3}\d{1,3}:\d+\/$/.test(url)) throw Error('连接地址无效。');
+      process.stdout.write(url);
+    } else {
+      const { cookie } = await control('desktop-session', port);
+      if (!/^codex_lan=[a-f0-9]{64};/.test(cookie)) throw Error('本机会话无效。');
+      process.stdout.write(cookie.split(';')[0].slice('codex_lan='.length));
+    }
   } catch (err) { console.error(err.message); process.exitCode = 1; }
 }

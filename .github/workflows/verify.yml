@@ -17,3 +17,13 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run check
       - run: npm test
+      - name: Verify Windows download destinations
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\desktop\tests\windows-download.ps1
+      - name: Verify macOS download destinations
+        if: runner.os == 'macOS'
+        run: |
+          swiftc -swift-version 5 -typecheck desktop/macos/*.swift
+          swiftc -swift-version 5 desktop/macos/DownloadTarget.swift desktop/tests/macos-download-target.swift -o "$RUNNER_TEMP/download-target"
+          "$RUNNER_TEMP/download-target"

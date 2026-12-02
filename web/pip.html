@@ -3,41 +3,161 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#f7f8f3">
+  <meta name="theme-color" content="#f5f7f3">
   <meta name="color-scheme" content="light dark">
   <script src="./theme.js"></script>
-  <title>Pip · Bot 工作台</title>
+  <title>Pip</title>
+  <link rel="icon" href="./codex-link.png" type="image/png">
+  <link rel="stylesheet" href="./workspace.css">
   <link rel="stylesheet" href="./pip.css">
   <script type="module" src="./pip.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">跳到工作区</a>
-  <div id="shell" class="shell" hidden>
-    <aside class="rail">
-      <a class="brand" href="#team" aria-label="Pip 工作台"><span class="pip-logo" aria-hidden="true"></span>Pip</a>
-      <nav aria-label="工作台">
-        <a href="#team"><span aria-hidden="true">◉</span>Bot 团队</a>
-        <a href="#tasks"><span aria-hidden="true">▦</span>工作安排</a>
-        <a href="#runs"><span aria-hidden="true">◴</span>运行记录</a>
-        <a href="./chat"><span aria-hidden="true">▤</span>Codex 会话</a>
-      </nav>
-      <button class="settings-trigger" type="button" data-action="settings">设置</button>
-      <div class="rail-footer"><i class="dot"></i><span id="device-name">本机服务</span></div>
-    </aside>
+  <a id="skip-workspace" class="workspace-skip" href="#main">跳到工作区</a>
+  <div id="shell" class="workspace-frame" hidden>
+    <aside id="workspace-nav" class="workspace-rail"></aside>
     <main id="main" tabindex="-1">
-      <header class="bar"><strong>工作台</strong><span id="date"></span></header>
       <div id="offline" class="notice" role="status" hidden><span></span><button type="button" data-action="refresh">重试</button></div>
-      <div id="content"></div>
+      <div id="board">
+        <div id="page-heading"></div>
+        <div id="filters">
+          <label class="search-field"><svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#search"/></svg>
+            <span class="visually-hidden">搜索当前列表</span><input id="search" type="search" placeholder="搜索当前列表" autocomplete="off">
+          </label>
+          <div id="status-filters" class="status-filters" role="group" aria-label="按状态筛选"></div>
+        </div>
+        <div class="board-layout" id="board-layout">
+          <section id="content" aria-label="工作台列表"></section>
+          <aside id="inspector" aria-labelledby="inspector-title">
+            <header id="inspector-heading"></header>
+            <div id="inspector-body"></div>
+          </aside>
+        </div>
+      </div>
+      <section id="settings" class="settings-page" hidden>
+        <header class="page-head"><h1 tabindex="-1">设置</h1></header>
+        <nav id="settings-nav" class="settings-nav" aria-label="设置分类">
+          <a href="#settings" data-settings="general">常规</a>
+          <a href="#settings/connection" data-settings="connection">连接</a>
+          <a href="#settings/devices" data-settings="devices">远程设备</a>
+        </nav>
+        <div id="settings-general">
+        <section class="settings-section">
+          <header><h2>外观</h2><p>应用于工作台和 Codex 会话。</p></header>
+          <label class="field"><span>主题</span><select id="appearance">
+            <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
+          </select></label>
+        </section>
+        <section id="startup-settings" class="settings-section" aria-labelledby="startup-heading" hidden>
+          <header><h2 id="startup-heading">登录启动</h2></header>
+          <label class="check-field" id="startup-option" hidden><input id="startup-enabled" type="checkbox" disabled>登录 Windows 后在系统托盘启动 Pip</label>
+          <p id="startup-feedback" role="status"></p>
+          <div id="startup-retry" hidden><button type="button">重试</button></div>
+        </section>
+        <section class="settings-section" aria-labelledby="desktop-heading">
+          <header>
+            <h2 id="desktop-heading">电脑上的 Codex</h2>
+            <p id="desktop-status" role="status">正在读取 Codex 状态…</p>
+            <p id="desktop-feedback" role="status"></p>
+          </header>
+          <div class="actions">
+            <button id="desktop-restart" type="button" disabled>重启 Codex</button>
+            <button id="desktop-cancel" type="button" hidden>取消</button>
+            <button id="desktop-confirm" class="danger" type="button" hidden>确认重启</button>
+          </div>
+        </section>
+        </div>
+        <div id="settings-connection" hidden>
+          <div id="connection-loading" class="settings-section"><p id="connection-status" role="status"></p><div><button id="connection-retry" type="button" hidden>重试</button></div></div>
+          <div id="connection-content" hidden>
+            <section class="settings-section" aria-labelledby="lan-title">
+              <header>
+                <div class="lan-heading"><h2 id="lan-title">局域网配对</h2><p id="lan-online" role="status"></p></div>
+                <p id="lan-help"></p>
+              </header>
+              <div id="lan-setup" hidden>
+                <a id="lan-enable" class="button primary" href="./_pip/enable-lan">开启局域网配对</a>
+                <p id="lan-setup-status" role="status"></p>
+              </div>
+              <div id="lan-pairing" class="lan-pairing" hidden>
+                <img id="lan-qr" class="settings-qr" alt="局域网配对二维码" width="116" height="116">
+                <div class="lan-credentials">
+                  <label class="field"><span>访问地址</span><input id="lan-url" readonly></label>
+                  <label class="field"><span>配对码</span><input id="lan-pin" class="pair-code" readonly></label>
+                  <div class="actions">
+                    <button id="lan-copy-url" type="button">复制地址</button>
+                    <button id="lan-copy-pin" type="button">复制配对码</button>
+                    <button id="lan-refresh-pin" type="button">刷新配对码</button>
+                  </div>
+                  <p id="lan-feedback" role="status"></p>
+                </div>
+              </div>
+            </section>
+            <form id="connection-form" class="settings-section" autocomplete="off">
+              <header><h2>服务配置</h2></header>
+              <fieldset class="connection-fields" id="connection-fields">
+                <label class="field"><span>本机显示名称</span><input id="connection-name" maxlength="64"></label>
+                <label class="field"><span>HTTPS 中继地址</span><input id="connection-relay" placeholder="https://relay.example.com" maxlength="2048" aria-describedby="relay-help"><small id="relay-help">留空可停用公网访问。</small></label>
+                <div class="field">
+                  <label for="connection-codex">Codex 程序路径</label>
+                  <div class="codex-path-picker">
+                    <input id="connection-codex" placeholder="自动查找" maxlength="4096" aria-describedby="codex-path-help">
+                    <a id="connection-choose-codex" class="button" href="./_pip/choose-codex" aria-label="选择 Codex 程序">选择…</a>
+                  </div>
+                  <small id="codex-path-help">更改路径后，下次启动 Pip 后台时生效。</small>
+                </div>
+                <details class="connection-advanced">
+                  <summary>高级网络设置</summary>
+                  <label class="field"><span>监听网卡</span><select id="connection-address"></select></label>
+                </details>
+              </fieldset>
+              <div class="actions">
+                <button id="connection-save" class="primary" type="submit">保存配置</button>
+                <button id="connection-test-relay" type="button">测试中继</button>
+                <a id="connection-apply" class="button primary" href="./_pip/apply-connection" hidden>应用连接</a>
+              </div>
+              <p id="connection-feedback" role="status"></p>
+            </form>
+          </div>
+        </div>
+        <div id="settings-devices" hidden>
+          <section class="settings-section" aria-labelledby="remote-title">
+            <header><h2 id="remote-title">公网访问</h2><p id="devices-status" role="status"></p></header>
+            <div class="actions" id="devices-controls" hidden>
+              <button id="devices-toggle" type="button">开启远程访问</button>
+              <button id="devices-invite" class="primary" type="button">生成配对二维码</button>
+              <a id="devices-connection" class="button" href="#settings/connection" hidden>配置中继</a>
+            </div>
+            <div id="devices-confirm-disable" class="inline-confirm" hidden>
+              <p>关闭后，已授权设备将断开公网访问。</p><div class="actions"><button id="devices-cancel-disable" type="button">取消</button><button id="devices-disable" class="danger" type="button">关闭远程访问</button></div>
+            </div>
+            <div id="devices-pairing" class="lan-pairing" hidden>
+              <img id="devices-qr" class="settings-qr" alt="远程设备配对二维码" width="160" height="160">
+              <div><p>用手机扫描二维码。二维码三分钟内有效。</p><button id="devices-copy" type="button">复制邀请链接</button></div>
+            </div>
+            <div id="devices-approval" class="inline-confirm" hidden>
+              <p>核对手机上显示的数字。<strong class="pair-code" id="devices-code"></strong></p>
+              <div><button class="primary" id="devices-approve" type="button">允许这台设备</button></div>
+            </div>
+            <p id="devices-feedback" role="status"></p>
+          </section>
+          <section class="settings-section" id="devices-list-section" aria-labelledby="devices-list-heading" hidden>
+            <header><h2 id="devices-list-heading" tabindex="-1">已授权设备 <span id="devices-count" class="page-count"></span></h2></header>
+            <ul id="devices-list" class="device-list"></ul>
+            <p id="devices-empty" hidden>还没有授权设备。</p>
+          </section>
+        </div>
+      </section>
     </main>
   </div>
   <main id="gate" class="gate">
     <div class="gate-card">
-      <div class="brand"><span class="pip-logo" aria-hidden="true"></span>Pip</div>
+      <div class="workspace-brand"><img src="./codex-link.png" width="36" height="36" alt="">Pip</div>
       <h1 id="gate-title">连接工作台</h1>
       <p id="gate-description">正在连接本机服务…</p>
       <form id="pair" hidden>
         <label for="pin">配对码</label>
-        <input id="pin" name="pin" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" minlength="8" placeholder="00000000" required>
+        <input id="pin" name="pin" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" minlength="8" required>
         <button class="primary" type="submit">连接设备</button>
       </form>
       <button type="button" id="reconnect" hidden>重新连接</button>
@@ -47,12 +167,6 @@
   <dialog id="dialog" aria-labelledby="dialog-title">
     <header class="dialog-header"><h2 id="dialog-title"></h2><button class="icon-button" type="button" data-action="close" aria-label="关闭">×</button></header>
     <div id="dialog-body"></div>
-  </dialog>
-  <dialog id="settings" aria-labelledby="settings-title">
-    <header class="dialog-header"><h2 id="settings-title">工作台设置</h2><form method="dialog"><button class="icon-button" aria-label="关闭设置">×</button></form></header>
-    <div class="settings-content"><label class="field"><span>外观</span><select id="appearance">
-      <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
-    </select></label></div>
   </dialog>
   <div class="toast" role="status" id="toast" hidden></div>
 </body>

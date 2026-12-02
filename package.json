@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.mjs",
     "check": "node scripts/check.mjs",
-    "test": "node --test tests/*.test.mjs tests/message-images.mjs tests/message-times.mjs && npm run test:relay",
+    "test": "node --test tests/*.test.mjs tests/message-images.mjs tests/message-times.mjs integrations/antigravity-sidecar/bridge.test.mjs && npm run test:relay",
     "test:relay": "node tests/device-relay.mjs",
     "desktop:mac": "sh desktop/macos/build.sh && open dist/Pip.app",
     "desktop:windows": "powershell -ExecutionPolicy Bypass -File desktop/build.ps1",

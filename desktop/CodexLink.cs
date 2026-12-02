@@ -38,7 +38,7 @@ internal sealed class PanelApplication : WindowsFormsApplicationBase
     protected override void OnStartupNextInstance(StartupNextInstanceEventArgs e)
     {
         e.BringToForeground = false;
-        if (!e.CommandLine.Contains("--tray")) ((ControlPanel)MainForm).OpenEntry(e.CommandLine.Contains("--glass") || e.CommandLine.Contains("--settings"));
+        if (!e.CommandLine.Contains("--tray")) ((ControlPanel)MainForm).OpenEntry(e.CommandLine.Contains("--glass"), e.CommandLine.Contains("--settings"));
         base.OnStartupNextInstance(e);
     }
 }
@@ -46,12 +46,12 @@ internal sealed class PanelApplication : WindowsFormsApplicationBase
 internal sealed partial class ControlPanel : Form
 {
     private const int Port = 8765;
-    private static readonly Color Paper = Color.FromArgb(237, 244, 251);
-    private static readonly Color Ink = Color.FromArgb(25, 36, 58);
-    private static readonly Color Muted = Color.FromArgb(81, 95, 117);
-    private static readonly Color Line = Color.FromArgb(224, 230, 239);
-    private static readonly Color Accent = Color.FromArgb(7, 91, 181);
-    private static readonly Color AccentSoft = Color.FromArgb(223, 238, 252);
+    private static readonly Color Paper = Color.FromArgb(245, 247, 243);
+    private static readonly Color Ink = Color.FromArgb(21, 40, 32);
+    private static readonly Color Muted = Color.FromArgb(82, 100, 91);
+    private static readonly Color Line = Color.FromArgb(225, 231, 224);
+    private static readonly Color Accent = Color.FromArgb(22, 76, 58);
+    private static readonly Color AccentSoft = Color.FromArgb(232, 240, 234);
     private static readonly Color Online = Color.FromArgb(24, 103, 75);
     private static readonly Color OnlineSoft = Color.FromArgb(230, 245, 237);
     private static readonly Color Error = Color.FromArgb(149, 42, 45);
@@ -136,7 +136,7 @@ internal sealed partial class ControlPanel : Form
         status = AddLabel(this, "正在检查", 22, 423, 132, 28);
         status.Font = new Font(Font.FontFamily, 9F);
 
-        var shell = new Panel { BackColor = Color.FromArgb(248, 250, 253) };
+        var shell = new Panel { BackColor = Color.White };
         shell.SetBounds(202, 10, 518, 470);
         Round(shell, 21);
         Controls.Add(shell);
@@ -257,20 +257,24 @@ internal sealed partial class ControlPanel : Form
         navigation[0].Click += (sender, args) => RestorePanel();
         var home = AddButton(this, "打开工作台", 23, 366, 151, 36, Accent, Color.White);
         home.Click += (sender, args) => OpenWorkbench();
-        if (!settingsRequested && !useGlass && !startInTray) { Opacity = 0; ShowInTaskbar = false; }
+        if (!useGlass && !startInTray) { Opacity = 0; ShowInTaskbar = false; }
         if (startInTray) { ShowInTaskbar = false; WindowState = FormWindowState.Minimized; }
         else if (useGlass && File.Exists(GlassExecutable)) { ShowInTaskbar = false; Opacity = 0; }
         Shown += (sender, args) => {
             StartPanel();
             if (startInTray) { Hide(); timer.Stop(); }
-            else OpenEntry(settingsRequested || useGlass);
+            else OpenEntry(useGlass, settingsRequested);
         };
         var trayMenu = new ContextMenuStrip();
         var tray = new NotifyIcon { Icon = Icon, Text = "Pip", ContextMenuStrip = trayMenu, Visible = true };
         bool exiting = false;
         tray.DoubleClick += (sender, args) => OpenWorkbench();
         trayMenu.Items.Add("打开工作台", null, (sender, args) => OpenWorkbench());
-        trayMenu.Items.Add("连接设置与设备…", null, (sender, args) => RestorePanel());
+        trayMenu.Items.Add("连接设置", null, (sender, args) => OpenWorkbenchSettings());
+        trayMenu.Items.Add("重新连接工作台", null, (sender, args) => {
+            if (workbench != null && !workbench.IsDisposed) workbench.ResetConnection();
+            OpenWorkbench();
+        });
         trayMenu.Items.Add("退出 Pip 界面", null, (sender, args) => { exiting = true; Close(); });
         FormClosing += (sender, args) =>
         {
@@ -349,29 +353,35 @@ internal sealed partial class ControlPanel : Form
     private void StartPanel()
     {
         RefreshStatus();
-        RefreshAdapters(lastAddress ?? IPAddress.Loopback);
+        RefreshStartupAdapter();
         RefreshStatus();
         timer.Start();
         WebSnapshot previous = ReadSnapshot<WebSnapshot>("web");
         if (!serviceEnabled && File.Exists(Path.Combine(project, "runtime", "node.exe")) &&
-            (previous == null || previous.enabled) && adapters.SelectedItem != null) ToggleService();
+            (previous == null || previous.enabled)) ToggleService(automatic: true);
     }
 
-    internal void OpenEntry(bool settingsRequested)
+    internal void OpenEntry(bool legacy, bool settingsRequested)
     {
-        if (settingsRequested) RestorePanel(); else OpenWorkbench();
+        if (legacy) RestorePanel(true);
+        else if (settingsRequested) OpenWorkbenchSettings();
+        else OpenWorkbench();
     }
 
-    private async Task<string> NativeSession()
+    private async Task<string> NativeHelper(string command = "")
     {
         return await Task.Run(() => {
-            var start = Hidden("node.exe", Quote(Path.Combine(project, "desktop", "session.mjs")) + " " + Port);
+            var start = Hidden("node.exe", Quote(Path.Combine(project, "desktop", "session.mjs")) + " " + Port + " " + command);
             start.RedirectStandardOutput = true;
+            start.RedirectStandardError = true;
+            start.StandardErrorEncoding = Encoding.UTF8;
             using (var process = Process.Start(start))
             {
                 string result = process.StandardOutput.ReadToEnd();
+                string error = process.StandardError.ReadToEnd().Trim();
                 process.WaitForExit();
-                if (process.ExitCode != 0) throw new InvalidOperationException("请检查 Pip 后台服务。");
+                if (process.ExitCode != 0) throw new InvalidOperationException(
+                    (command == "apply-web" || command == "enable-lan") && error.Length > 0 ? error : "请检查 Pip 后台服务。");
                 return result;
             }
         });
@@ -380,14 +390,20 @@ internal sealed partial class ControlPanel : Form
     private void OpenWorkbench()
     {
         if (workbench == null || workbench.IsDisposed)
-            workbench = new Workbench(Icon, RestorePanel, OpenWorkbench, NativeSession);
+            workbench = new Workbench(Icon, () => NativeHelper(), NativeHelper);
         Hide();
         workbench.Show();
         workbench.WindowState = FormWindowState.Normal;
         workbench.Activate();
         timer.Start();
         RefreshStatus();
-        if (!serviceEnabled && action == null && adapters.SelectedItem != null) ToggleService();
+        if (!serviceEnabled && action == null) ToggleService(automatic: true);
+    }
+
+    private void OpenWorkbenchSettings()
+    {
+        OpenWorkbench();
+        workbench.ShowSettings("connection");
     }
 
     internal void RestorePanel(bool glassRequested)
@@ -508,7 +524,7 @@ internal sealed partial class ControlPanel : Form
         }
     }
 
-    private void RefreshAdapters(IPAddress preferred)
+    private void RefreshAdapters(IPAddress preferred, bool fallbackToLoopback = false)
     {
         Adapter[] choices = FindAdapters().OrderByDescending(choice => choice.HasGateway &&
             !Regex.IsMatch(choice.Name, "tun|vpn|virtual", RegexOptions.IgnoreCase)).ThenByDescending(choice => choice.HasGateway)
@@ -516,7 +532,17 @@ internal sealed partial class ControlPanel : Form
         adapters.Items.Clear();
         adapters.Items.AddRange(choices);
         int index = Array.FindIndex(choices, choice => choice.Address.Equals(preferred));
-        if (choices.Length > 0) adapters.SelectedIndex = Math.Max(index, 0);
+        adapters.SelectedIndex = index >= 0 ? index : fallbackToLoopback ? choices.Length - 1 : 0;
+    }
+
+    private IPAddress RefreshStartupAdapter()
+    {
+        var settings = ReadSnapshot<LocalSettings>("settings", false);
+        IPAddress preferred;
+        if (String.IsNullOrEmpty(settings == null ? null : settings.listenAddress)) preferred = lastAddress;
+        else IPAddress.TryParse(settings.listenAddress, out preferred);
+        RefreshAdapters(preferred, fallbackToLoopback: true);
+        return ((Adapter)adapters.SelectedItem).Address;
     }
 
     private static string ReadSharedFile(string path)
@@ -547,7 +573,7 @@ internal sealed partial class ControlPanel : Form
             IPAddress webAddress;
             return web.ready && IPAddress.TryParse(web.address, out webAddress) &&
                 IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(endpoint =>
-                    endpoint.Port == Port && endpoint.Address.Equals(webAddress)) ? webAddress : null;
+                    endpoint.Port == (web.port ?? Port) && endpoint.Address.Equals(webAddress)) ? webAddress : null;
         }
         if (lastAddress == null) return null;
         string file = Path.Combine(runtime, "launcher.pid");
@@ -586,6 +612,12 @@ internal sealed partial class ControlPanel : Form
         public bool enabled { get; set; }
         public bool ready { get; set; }
         public string address { get; set; }
+        public int? port { get; set; }
+    }
+
+    private sealed class LocalSettings
+    {
+        public string listenAddress { get; set; }
     }
 
     private static bool BackendRunning(int pid)
@@ -598,11 +630,11 @@ internal sealed partial class ControlPanel : Form
         catch (InvalidOperationException) { return false; }
     }
 
-    private T ReadSnapshot<T>(string name) where T : class
+    private T ReadSnapshot<T>(string name, bool scoped = true) where T : class
     {
         try
         {
-            string state = ReadSharedFile(Path.Combine(runtime, name + "-" + Port + ".json"));
+            string state = ReadSharedFile(Path.Combine(runtime, name + (scoped ? "-" + Port : "") + ".json"));
             return new JavaScriptSerializer().Deserialize<T>(state);
         }
         catch (IOException) { return null; }
@@ -668,11 +700,11 @@ internal sealed partial class ControlPanel : Form
         }
         else if (action != null && action != "restart" && DateTime.UtcNow >= deadline)
         {
-            problem = action == "start" ? "启动失败。请检查端口、网卡，并在「连接设置」选择 Codex 程序。" : "服务未停止，请再试一次。";
+            problem = action == "start" ? "Pip 后台启动超时。请从托盘菜单选择「重新连接工作台」重试。" : "服务未停止，请再试一次。";
             action = null;
         }
 
-        UpdateAddress(running == null ? null : "http://" + running + ":" + Port + "/");
+        UpdateAddress(running == null ? null : "http://" + running + ":" + (web == null ? Port : web.port ?? Port) + "/");
         pin.Text = running != null && !String.IsNullOrEmpty(lastPin) ? lastPin : "—";
         copy.Enabled = running != null;
         address.Enabled = running != null;
@@ -703,7 +735,12 @@ internal sealed partial class ControlPanel : Form
             shared ? (web == null ? "停止服务也会断开共享 Codex。" : "网页服务停止后，共享 Codex 仍可使用。") :
             running != null ? "原来的 Codex 已打开时，点「重启 Codex」切换到共享模式。" :
             adapters.Items.Count == 0 ? "连接 Wi-Fi 或网线后重新打开控制面板。" : "选好网卡后启动服务。");
-        if (workbench != null && workbench.Visible) workbench.UpdateService(currentUrl, problem ?? hint.Text);
+        if (workbench != null && workbench.Visible)
+        {
+            string loading = action == "restart" ? "正在重启 Pip 后台…" : action == "stop" ? "正在停止 Pip 后台…" :
+                action == "start" || !serviceEnabled ? "正在启动工作台…" : "正在连接工作台…";
+            workbench.UpdateService(currentUrl, problem ?? loading);
+        }
         SendGlassState();
     }
 
@@ -837,7 +874,7 @@ internal sealed partial class ControlPanel : Form
         return refreshed.Address;
     }
 
-    private void ToggleService()
+    private void ToggleService(bool automatic = false)
     {
         problem = null;
         deadline = DateTime.UtcNow.AddSeconds(12);
@@ -846,7 +883,7 @@ internal sealed partial class ControlPanel : Form
         {
             string script = stopping ? "stop.ps1" : "start.ps1";
             string parameters = " -Port " + Port;
-            if (!stopping) parameters += " -Background -Address " + SelectedAddress();
+            if (!stopping) parameters += " -Background -Address " + (automatic ? RefreshStartupAdapter() : SelectedAddress());
             action = stopping ? "stop" : "start";
             string powerShell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
             using (Process process = Process.Start(Hidden(powerShell,

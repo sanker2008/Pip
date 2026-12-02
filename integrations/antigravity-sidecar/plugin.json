@@ -1,0 +1,7 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "pip-desktop",
+  "displayName": "Pip Desktop",
+  "version": "0.1.0",
+  "description": "Send the first message of a conversation from Pip to the project you select in the Antigravity desktop app."
+}

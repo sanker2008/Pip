@@ -6,15 +6,23 @@ import { pipeline } from 'node:stream/promises';
 import { homedir } from 'node:os';
 import { deliverables, openDeliverable } from './lib/deliverables.mjs';
 import { Workbench } from './lib/workbench.mjs';
+import { AgyConversations } from './lib/agy-conversations.mjs';
+import { AgyProjects } from './lib/agy-projects.mjs';
+import { botEngine, threadEngine } from './lib/engines.mjs';
 import { parseArgs, promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { Access, acceptsGzip, selectListener, setWebHeaders } from './lib/access.mjs';
 import { Codex, RpcError } from './lib/codex.mjs';
 import { Conversations, HttpError, publicError, recentLimits } from './lib/conversations.mjs';
 import { Presence, computerDisplayName } from './lib/presence.mjs';
-import { ImageStore, imageCount, imageRequestLimit } from './lib/images.mjs';
+import { ImageStore, imageCount, imageLimit, imageRequestLimit } from './lib/images.mjs';
 import { clearAbandonedSocket, runtimeDirectory, runtimeFile, serviceSocket, writeState } from './lib/service-control.mjs';
 import { WebService } from './lib/web-service.mjs';
+import { connectionSettings, manageDevices, preferredLanAddress, readConnectionSettings, relayOrigin, rememberLanAddress,
+  saveConnection, setStartup, startupEnabled, testRelay } from './lib/local-settings.mjs';
+import { AgySidecar } from './lib/agy-sidecar.mjs';
+
+const agySidecar = new AgySidecar();
 
 const { values: options } = parseArgs({
   options: {
@@ -38,13 +46,22 @@ delete process.env.CODEX_LINK_INITIAL_PIN;
 const codex = new Codex(options.codex ?? (process.platform === 'win32' ? 'codex.exe' : 'codex'), workspace, runtimeFile('desktop', port), () => access.refreshPin());
 const imageStore = new ImageStore(join(runtimeDirectory, 'images'));
 const conversations = new Conversations(codex, workspace, imageStore);
-const workbench = new Workbench({ file: runtimeFile('workbench', port), conversations, workspace });
+const agyProjects = new AgyProjects(runtimeFile('agy-projects', port));
+const antigravity = new AgyConversations({ workspace, file: runtimeFile('agy-threads', port),
+  rootsForProject: id => agyProjects.get(id), imageStore });
+const runner = engine => engine === 'antigravity' ? antigravity : conversations;
+const workbench = new Workbench({ file: runtimeFile('workbench', port), conversations, antigravity, agyProjects, imageStore, workspace });
 const controlToken = randomBytes(32).toString('hex');
 const gatewayToken = randomBytes(32).toString('hex');
 const web = new WebService(port, gatewayToken);
+let activeRelay = await readConnectionSettings().then(relayOrigin).catch(() => {
+  console.error('无法读取中继设置');
+  return '';
+});
+let changingConnection = false;
 let presence;
 let stopping = false;
-web.on('status', ({ address, ready }) => {
+web.on('status', ({ address, ready, port: webPort }) => {
   if (!ready && presence) {
     presence.close();
     presence = undefined;
@@ -52,7 +69,7 @@ web.on('status', ({ address, ready }) => {
   if (ready && !presence) {
     presence = new Presence(runtimeFile('connections', port), address);
     presence.start();
-    console.log('Pip 已启动 http://' + address + ':' + port);
+    console.log('Pip 已启动 http://' + address + ':' + webPort);
     access.printPin();
   }
 });
@@ -73,12 +90,17 @@ function writeEvent(stream, name, value) {
   return true;
 }
 
+function visibleRun(run, desktop) {
+  if (!run?.permission || desktop) return run;
+  return { ...run, permission: { id: run.permission.id, options: [] } };
+}
+
 function writeRun(stream) {
   if (stream.res.writableNeedDrain) {
     stream.needsRun = true;
     return;
   }
-  const run = conversations.run(stream.id);
+  const run = visibleRun(stream.runner.run(stream.id), stream.desktop);
   const previous = stream.run;
   if (!stream.incremental || !run || previous?.key !== run.key) {
     if (writeEvent(stream, 'run', run)) stream.run = run;
@@ -86,9 +108,9 @@ function writeRun(stream) {
   }
 
   const { key, messages, ...fields } = run;
-  const changed = Object.fromEntries(Object.entries(fields)
-    .filter(([field, value]) => value !== previous[field])
-    .map(([field, value]) => [field, value ?? null]));
+  const changed = Object.fromEntries([...new Set([...Object.keys(fields), ...Object.keys(previous)])]
+    .filter(field => field !== 'key' && field !== 'messages' && fields[field] !== previous[field])
+    .map(field => [field, fields[field] ?? null]));
   const known = new Map(previous.messages.map((message) => [message.id, message]));
   const updates = [];
   for (const message of messages) {
@@ -105,7 +127,7 @@ function writeRun(stream) {
   if (writeEvent(stream, 'run-patch', { key, fields: changed, updates })) stream.run = run;
 }
 
-conversations.on('changed', (id) => {
+function queueChange(id) {
   changes.add(id);
   if (changeTimer) return;
   changeTimer = setTimeout(() => {
@@ -115,7 +137,9 @@ conversations.on('changed', (id) => {
     }
     changes.clear();
   }, 100);
-});
+}
+conversations.on('changed', queueChange);
+antigravity.on('changed', queueChange);
 
 const heartbeat = setInterval(() => {
   for (const stream of streams) writeEvent(stream, 'heartbeat', null);
@@ -124,7 +148,7 @@ heartbeat.unref();
 
 const follow = setInterval(() => {
   for (const id of new Set([...streams].map((stream) => stream.id))) {
-    void conversations.follow(id).catch(() => {});
+    void runner(threadEngine(id)).follow(id).catch(() => {});
   }
 }, 2_000);
 follow.unref();
@@ -189,8 +213,117 @@ function messageInput({ text = '', images = [] }) {
 }
 
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
-const idRoute = new RegExp('^/api/threads/(' + idPattern + ')(?:/(models|rename|archive|restore|send|stop|steer))?$');
+const threadPattern = '(?:agy-)?' + idPattern;
+const idRoute = new RegExp('^/api/threads/(' + threadPattern + ')(?:/(models|rename|archive|restore|send|stop|steer))?$');
 const validId = new RegExp('^' + idPattern + '$');
+const validThreadId = new RegExp('^' + threadPattern + '$');
+const queryEngine = url => botEngine(url.searchParams.get('engine') ?? undefined);
+const deviceAction = /^(enable|disable|invite|approve\/[0-9]{6}|(?:rename|revoke)\/[a-f0-9]{16})$/;
+
+function awaitWeb(address) {
+  if (web.port && listener.address === address) return Promise.resolve(web.port);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      web.off('status', onStatus);
+      reject(new HttpError(503, '新连接未能启动，请检查网卡和端口。'));
+    }, 8500);
+    function onStatus(state) {
+      if (!state.ready || state.address !== address) return;
+      clearTimeout(timer);
+      web.off('status', onStatus);
+      resolve(state.port);
+    }
+    web.on('status', onStatus);
+  });
+}
+
+async function applyConnection(enableLan = false) {
+  if (changingConnection) throw new HttpError(409, '上一项连接修改仍在应用。');
+  changingConnection = true;
+  try {
+    const configured = await readConnectionSettings();
+    const previous = listener;
+    const previousRelay = activeRelay;
+    if (enableLan && previous.address !== '127.0.0.1') {
+      return { url: 'http://' + previous.address + ':' + await awaitWeb(previous.address) + '/' };
+    }
+    const relay = enableLan ? previousRelay : await relayOrigin(configured);
+    const address = enableLan ? await preferredLanAddress() : configured.listenAddress || previous.address;
+    let next;
+    try { next = selectListener(address); }
+    catch (error) { throw new HttpError(400, error.message); }
+    if (!web.enabled || next.address !== listener.address || relay !== activeRelay) {
+      web.stop();
+      listener = next;
+      activeRelay = relay;
+      const ready = awaitWeb(next.address);
+      web.start(next.address, relay);
+      try {
+        await ready;
+        if (enableLan) rememberLanAddress(configured, next.address);
+      }
+      catch (error) {
+        web.stop();
+        listener = previous;
+        activeRelay = previousRelay;
+        web.start(previous.address, previousRelay);
+        throw error;
+      }
+    }
+    return { url: 'http://' + listener.address + ':' + await awaitWeb(listener.address) + '/' };
+  } finally { changingConnection = false; }
+}
+
+async function handleLocalSettings(req, res, path) {
+  if (req.headers['x-pip-local-desktop'] !== '1' || !access.authenticate(req)?.desktop) {
+    throw new HttpError(403, '请在运行 Pip 的电脑上打开桌面应用。');
+  }
+  const action = path.slice('/api/local-settings'.length);
+  if (req.method === 'GET') {
+    if (action === '') return json(res, 200, await connectionSettings(listener.address, web.port, access.pin, activeRelay));
+    if (action === '/presence') return json(res, 200, { online: presence?.lanOnline ?? 0 });
+    if (action === '/startup') return json(res, 200, { enabled: await startupEnabled() });
+    if (action === '/devices') return json(res, 200, await manageDevices(port, 'status'));
+    if (action === '/antigravity-sidecar') return json(res, 200, await agySidecar.status(), { 'Cache-Control': 'no-store' });
+  }
+  if (req.method === 'POST') {
+    if (action === '/antigravity-sidecar/conversation') {
+      const { prompt } = await body(req);
+      return json(res, 200, await agySidecar.create(prompt), { 'Cache-Control': 'no-store' });
+    }
+    const payload = await body(req, 16 * 1024);
+    if (action === '') {
+      if (changingConnection) throw new HttpError(409, '上一项连接修改仍在应用。');
+      changingConnection = true;
+      try {
+        const saved = await saveConnection(payload);
+        return json(res, 200, { codexChanged: saved.codexChanged,
+          reconnect: saved.address !== listener.address || saved.relay !== activeRelay });
+      } finally { changingConnection = false; }
+    }
+    if (action === '/refresh-pin') {
+      access.refreshPin();
+      return json(res, 200, { pin: access.pin });
+    }
+    if (action === '/test-relay') return json(res, 200, await testRelay(payload.relay));
+    if (action === '/startup') return json(res, 200, await setStartup(payload.enabled));
+    if (action === '/antigravity-permission') {
+      const { threadId, permissionId, optionId } = payload;
+      if (typeof threadId !== 'string' || !threadId.startsWith('agy-') || !validThreadId.test(threadId)) {
+        throw new HttpError(400, 'Antigravity 会话 ID 无效。');
+      }
+      if (typeof permissionId !== 'string' || !validId.test(permissionId) ||
+          typeof optionId !== 'string' || !optionId.length || optionId.length > 512) {
+        throw new HttpError(400, '权限请求无效，请刷新会话。');
+      }
+      await antigravity.respondPermission(threadId, permissionId, optionId);
+      return json(res, 200, { ok: true });
+    }
+    const device = action.startsWith('/devices/') && action.slice('/devices/'.length);
+    if (device && deviceAction.test(device)) return json(res, 200, await manageDevices(port, device, payload.name));
+  }
+  throw new HttpError(404, '没有此设置项。');
+}
 
 async function handle(req, res) {
   setWebHeaders(res);
@@ -203,6 +336,8 @@ async function handle(req, res) {
     if (action === 'desktop-session' && web.enabled) {
       return json(res, 200, { cookie: access.desktopSession().cookie });
     }
+    if (action === 'apply-web') return json(res, 200, await applyConnection());
+    if (action === 'enable-lan') return json(res, 200, await applyConnection(true));
     if (action === 'stop') {
       web.stop();
     } else if (action === 'start') {
@@ -211,17 +346,20 @@ async function handle(req, res) {
       catch (error) { throw new HttpError(400, error.message); }
       if (web.enabled && listener.address !== next.address) throw new HttpError(409, '请先停止当前网页服务。');
       listener = next;
-      web.start(listener.address);
+      if (!web.enabled) {
+        activeRelay = await relayOrigin(await readConnectionSettings());
+        web.start(listener.address, activeRelay);
+      }
     } else {
       throw new HttpError(400, '网页服务操作无效。');
     }
     res.writeHead(204).end();
     return;
   }
-  if (req.headers['x-codex-link-gateway'] !== gatewayToken || !web.enabled) {
+  if (req.headers['x-codex-link-gateway'] !== gatewayToken || !web.port) {
     throw new HttpError(403, '请通过 Pip 网页服务连接。');
   }
-  const host = listener.address + ':' + port;
+  const host = listener.address + ':' + web.port;
   const origin = 'http://' + host;
   if (!listener.accepts(req.headers['x-codex-link-peer']) || req.headers.host !== host) {
     throw new HttpError(403, '请通过服务启动时显示的局域网地址访问。');
@@ -233,6 +371,7 @@ async function handle(req, res) {
   }
   const url = new URL(req.url, origin);
   const path = url.pathname;
+  if (path === '/api/local-settings' || path.startsWith('/api/local-settings/')) return handleLocalSettings(req, res, path);
   if (path === '/api/pair' && req.method === 'POST') {
     const { pin } = await body(req);
     const result = access.pair(pin);
@@ -253,12 +392,14 @@ async function handle(req, res) {
     if (!run) throw new HttpError(404, '找不到这次执行。');
     const cwd = run.cwd || state.bindings.find(row => row.threadId === run.threadId)?.cwd;
     let roots = [cwd];
+    const engine = botEngine(run.engine);
     if (run.projectId) {
-      const project = (await conversations.projects().catch(() => [])).find(item => item.id === run.projectId);
+      const project = engine === 'antigravity' ? agyProjects.get(run.projectId) :
+        (await conversations.projects().catch(() => [])).find(item => item.id === run.projectId);
       if (project) roots = project.roots;
     }
-    const generated = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'generated_images');
-    const files = await deliverables(run.result, cwd, [...roots, generated]);
+    if (engine === 'codex') roots = [...roots, join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'generated_images')];
+    const files = await deliverables(run.result, cwd, roots);
     if (!fileRoute[2]) return json(res, 200, { files: files.map(({ id, name, size }) => ({ id, name, size })) });
     const file = files.find(item => item.id === fileRoute[2]);
     const handle = file && await openDeliverable(file).catch(() => null);
@@ -270,10 +411,13 @@ async function handle(req, res) {
     return;
   }
   if (path === '/api/workbench/catalog' && req.method === 'GET') {
-    return json(res, 200, await conversations.catalog(url.searchParams.get('cwd') || workspace));
+    return json(res, 200, await runner(queryEngine(url)).catalog(url.searchParams.get('cwd') || workspace));
   }
   if (path === '/api/workbench' || path.startsWith('/api/workbench/')) {
-    const data = ['POST', 'PATCH'].includes(req.method) ? await body(req, 256 * 1024) : {};
+    const canUploadAvatar = (req.method === 'POST' && path === '/api/workbench/bots') ||
+      (req.method === 'PATCH' && /^\/api\/workbench\/bots\/[\w-]+$/.test(path));
+    const limit = 256 * 1024 + (canUploadAvatar ? imageLimit * 4 / 3 : 0);
+    const data = ['POST', 'PATCH'].includes(req.method) ? await body(req, limit) : {};
     return json(res, 200, await workbench.request(req.method, path, data) ?? {});
   }
   if (req.method === 'GET' && path.startsWith('/api/images/')) {
@@ -291,19 +435,22 @@ async function handle(req, res) {
         !Number.isSafeInteger(sequence) || sequence < 1 || typeof online !== 'boolean') {
       throw new HttpError(400, '连接状态无效。');
     }
-    presence?.touch(session.token, viewId, sequence, online);
+    const lan = !session.desktop && !deviceSession && req.headers['x-pip-tunnel'] !== '1';
+    presence?.touch(session.token, viewId, sequence, online, lan);
     return json(res, 200, online ? { ok: true, computerName: await computerDisplayName() } : { ok: true });
   }
 
   if (path === '/api/events' && req.method === 'GET') {
     const id = url.searchParams.get('id');
-    if (!validId.test(id ?? '')) throw new HttpError(400, '会话 ID 无效。');
+    if (!validThreadId.test(id ?? '')) throw new HttpError(400, '会话 ID 无效。');
     if (streams.size >= 24) throw new HttpError(503, '实时连接过多，请关闭多余的页面。');
-    const stream = { id, res, expiry: session.expiry, incremental: url.searchParams.get('incremental') === '1' };
+    const source = runner(threadEngine(id));
+    const stream = { id, res, runner: source, expiry: session.expiry, incremental: url.searchParams.get('incremental') === '1',
+      desktop: session.desktop && req.headers['x-pip-local-desktop'] === '1' };
     streams.add(stream);
     res.on('close', () => {
       streams.delete(stream);
-      if (![...streams].some((other) => other.id === id)) void conversations.release(id).catch(() => {});
+      if (![...streams].some((other) => other.id === id)) void source.release(id).catch(() => {});
     });
     res.on('drain', () => {
       if (!stream.needsRun) return;
@@ -313,48 +460,62 @@ async function handle(req, res) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
     res.write('retry: 1500\n\n');
     writeRun(stream);
-    void conversations.follow(id).catch(() => {});
+    void source.follow(id).catch(() => {});
     return;
   }
   if (path === '/api/threads' && req.method === 'GET') {
     const archived = url.searchParams.get('archived') === '1';
     const requested = Number(url.searchParams.get('limit') ?? 20);
     if (!archived && !recentLimits.includes(requested)) throw new HttpError(400, '请选择受支持的会话数量。');
+    if (queryEngine(url) === 'antigravity') {
+      if (archived) throw new HttpError(405, 'Antigravity 会话暂不支持归档。');
+      return json(res, 200, antigravity.list(requested));
+    }
     return json(res, 200, await conversations.list(archived, archived ? 20 : requested));
   }
   if (path === '/api/projects' && req.method === 'POST') {
     const data = await body(req);
-    const project = await conversations.createProject(input(data.name, 120, '项目名称'), data.roots,
-      input(data.idempotencyKey, 128, '项目请求标识'));
+    const name = input(data.name, 120, '项目名称');
+    const project = queryEngine(url) === 'antigravity' ? await agyProjects.create({ name, roots: data.roots }) :
+      await conversations.createProject(name, data.roots, input(data.idempotencyKey, 128, '项目请求标识'));
     return json(res, 201, { project });
   }
   if (path === '/api/projects' && req.method === 'GET') {
-    return json(res, 200, { projects: await conversations.projects() });
+    const projects = queryEngine(url) === 'antigravity' ? agyProjects.list() : await conversations.projects();
+    return json(res, 200, { projects });
   }
   if (path === '/api/threads' && req.method === 'POST') {
     const { cwd, projectId } = await body(req);
     const directory = cwd == null ? undefined : input(cwd, 4096, '工作目录');
     const project = projectId == null ? undefined : input(projectId, 256, '项目');
-    return json(res, 201, { thread: await conversations.create(directory, project) });
+    return json(res, 201, { thread: await runner(queryEngine(url)).create(directory, project) });
   }
   const match = idRoute.exec(path);
   if (!match) throw new HttpError(404, '页面不存在。');
   const [, id, action] = match;
-  if (action === 'models' && req.method === 'GET') return json(res, 200, await conversations.models(id));
+  const engine = threadEngine(id);
+  const source = runner(engine);
+  if (action === 'models' && req.method === 'GET') return json(res, 200, await source.models(id));
   if (!action && req.method === 'GET') {
     const cursor = url.searchParams.get('cursor');
     if (cursor && cursor.length > 4096) throw new HttpError(400, '记录位置无效。');
-    const result = await conversations.read(id, cursor, !cursor && url.searchParams.get('latest') === '1');
+    const result = await source.read(id, cursor, !cursor && url.searchParams.get('latest') === '1');
     if (url.searchParams.get('stream') === '1') delete result.run;
+    else if (result.run) result.run = visibleRun(result.run, session.desktop && req.headers['x-pip-local-desktop'] === '1');
+    const bot = workbench.botForThread(id);
+    if (bot) result.bot = { id: bot.id, name: bot.name, model: bot.model, engine, avatarUrl: bot.avatarUrl };
     return json(res, 200, result);
   }
   if (!action || action === 'models' || req.method !== 'POST') throw new HttpError(405, '此请求方式不可用。');
+  if (engine === 'antigravity' && !['send', 'stop'].includes(action)) {
+    throw new HttpError(405, '这个操作目前仅适用于 Codex 会话。');
+  }
 
   const payload = await body(req, action === 'send' || action === 'steer' ? imageRequestLimit : undefined);
   if (action === 'rename') await conversations.rename(id, input(payload.name, 160, '标题'));
   if (action === 'archive') await conversations.archive(id, true);
   if (action === 'restore') await conversations.archive(id, false);
-  if (action === 'stop') await conversations.interrupt(id);
+  if (action === 'stop') await source.interrupt(id);
   if (action === 'steer') {
     if (typeof payload.turnId !== 'string' || !validId.test(payload.turnId)) {
       throw new HttpError(400, '当前轮次无效，请刷新会话。');
@@ -364,7 +525,9 @@ async function handle(req, res) {
   if (action === 'send') {
     const model = payload.model == null ? undefined : input(payload.model, 256, '模型');
     const bot = workbench.botForThread(id);
-    return json(res, 202, await conversations.send(id, ...messageInput(payload), model, bot ?? {}));
+    const result = await source.send(id, ...messageInput(payload), model, bot ?? {});
+    if (result.run) result.run = visibleRun(result.run, session.desktop && req.headers['x-pip-local-desktop'] === '1');
+    return json(res, 202, result);
   }
   return json(res, 200, { ok: true });
 }
@@ -382,6 +545,7 @@ const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000 }, 
 server.on('error', (error) => {
   console.error('共享服务启动失败 ' + (error.code ?? error.name));
   codex.close();
+  antigravity.close();
   process.exitCode = 1;
 });
 const socket = serviceSocket(port);
@@ -392,10 +556,11 @@ server.listen(socket, async () => {
     // The workbench and its saved plans remain accessible when Codex is offline.
     void codex.connect().catch(() => console.error('Codex 未连接，执行工作时将重试。'));
     if (stopping) return;
+    antigravity.start();
     writeState(runtimeFile('service', port), {
       token: controlToken, workspace, codexOverride: options['auto-codex'] ? undefined : options.codex,
     });
-    web.start(listener.address);
+    web.start(listener.address, activeRelay);
     workbench.start();
   } catch (error) {
     console.error('Codex App Server 启动失败 ' + (error.code ?? error.name));
@@ -414,7 +579,8 @@ function stop() {
   web.close();
   for (const { res } of streams) res.end();
   codex.close();
-  server.close();
+  try { antigravity.close(); }
+  finally { server.close(); }
 }
 
 process.once('SIGINT', stop);

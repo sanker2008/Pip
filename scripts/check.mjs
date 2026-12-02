@@ -11,7 +11,7 @@ function sources(dir) {
     return /\.m?js$/.test(entry.name) ? [path] : [];
   });
 }
-const files = ['server.mjs', ...['lib', 'web', 'relay', 'scripts', 'desktop', 'tests'].flatMap(sources)];
+const files = ['server.mjs', ...['lib', 'web', 'relay', 'scripts', 'desktop', 'integrations', 'tests'].flatMap(sources)];
 for (const path of files) {
   const result = spawnSync(process.execPath, ['--check', path], { stdio: 'inherit' });
   if (result.status !== 0) process.exit(result.status ?? 1);

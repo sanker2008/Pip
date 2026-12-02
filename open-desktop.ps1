@@ -2,6 +2,7 @@ param(
     [ValidateRange(1024, 65535)][int]$Port = 8765,
     [switch]$Restart,
     [switch]$WaitForDesktop,
+    [switch]$ReadStatus,
     [string]$Address = 'auto'
 )
 
@@ -66,9 +67,13 @@ $package = Get-AppxPackage -Name 'OpenAI.Codex' | Sort-Object Version -Descendin
 if (-not $package) { exit 23 }
 $desktop = Join-Path $package.InstallLocation 'app/ChatGPT.exe'
 if (-not (Test-Path -LiteralPath $desktop -PathType Leaf)) { exit 23 }
+$packageApps = Join-Path (Split-Path -Parent $package.InstallLocation) ("OpenAI.Codex_*__" + $package.PublisherId + "\app\ChatGPT.exe")
+if ($ReadStatus) {
+    if (@(Get-CodexDesktopProcesses).Count) { exit 31 }
+    exit 30
+}
 $alias = Join-Path $env:LOCALAPPDATA ('Microsoft\WindowsApps\' + $package.PackageFamilyName + '\chatgpt-desktop.exe')
 $desktopLauncher = if (Test-Path -LiteralPath $alias -PathType Leaf) { $alias } else { $desktop }
-$packageApps = Join-Path (Split-Path -Parent $package.InstallLocation) ("OpenAI.Codex_*__" + $package.PublisherId + "\app\ChatGPT.exe")
 $connection = Get-SharedConnection
 if (-not $Restart) {
     if (-not $connection) { exit 20 }

@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -13,24 +15,26 @@ internal sealed class Workbench : Form
     readonly WebView2 web = new WebView2();
     readonly Label status = new Label();
     readonly Func<Task<string>> session;
+    readonly Func<string, Task<string>> applyConnection;
+    readonly SemaphoreSlim saveDialogs = new SemaphoreSlim(1);
     string address;
     bool failed;
+    bool applyingConnection;
+    bool choosingCodex;
+    string pendingPage = "";
+    bool connectionApplied;
     int generation;
     Task initialize;
 
-    internal Workbench(Icon icon, Action settings, Action reconnect, Func<Task<string>> sessionProvider)
+    internal Workbench(Icon icon, Func<Task<string>> sessionProvider, Func<string, Task<string>> apply)
     {
         session = sessionProvider;
+        applyConnection = apply;
         Text = "Pip";
         Icon = icon;
         ClientSize = new Size(1160, 780);
         MinimumSize = new Size(720, 500);
         StartPosition = FormStartPosition.CenterScreen;
-        var menu = new MenuStrip();
-        var app = new ToolStripMenuItem("Pip");
-        app.DropDownItems.Add("连接设置与设备…", null, (s,e) => settings());
-        app.DropDownItems.Add("重新连接工作台", null, (s,e) => { address = null; failed = false; reconnect(); });
-        menu.Items.Add(app);
         var content = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
         web.Dock = DockStyle.Fill;
         status.Dock = DockStyle.Fill;
@@ -40,8 +44,6 @@ internal sealed class Workbench : Form
         content.Controls.Add(web);
         content.Controls.Add(status);
         Controls.Add(content);
-        Controls.Add(menu);
-        MainMenuStrip = menu;
     }
 
     private async Task InitializeBrowser()
@@ -52,30 +54,92 @@ internal sealed class Workbench : Form
         var core = web.CoreWebView2;
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
+        core.Settings.UserAgent += " PipDesktop/1.0";
         core.NavigationStarting += (s, e) => {
-            if (!SameOrigin(e.Uri)) { e.Cancel = true; if (e.IsUserInitiated) External(e.Uri); }
+            if (!SameOrigin(e.Uri)) { e.Cancel = true; if (e.IsUserInitiated) External(e.Uri); return; }
+            var path = new Uri(e.Uri).PathAndQuery;
+            if (path != "/_pip/apply-connection" && path != "/_pip/enable-lan" && path != "/_pip/choose-codex") return;
+            e.Cancel = true;
+            if (!e.IsUserInitiated || e.IsRedirected || !IsConnectionSettings()) return;
+            BeginInvoke(new Action(() => {
+                if (path == "/_pip/choose-codex") ChooseCodex();
+                else ApplyConnection(path == "/_pip/enable-lan" ? "enable-lan" : "apply-web");
+            }));
         };
         core.NewWindowRequested += (s, e) => {
             e.Handled = true;
             if (!e.IsUserInitiated) return;
             if (SameOrigin(e.Uri)) core.Navigate(e.Uri); else External(e.Uri);
         };
-        core.DownloadStarting += (s,e) => {
-            e.Handled = true;
-            if (!SameOrigin(e.DownloadOperation.Uri)) { e.Cancel = true; return; }
-            using (var save = new SaveFileDialog { FileName = Path.GetFileName(e.ResultFilePath), OverwritePrompt = true })
-            {
-                if (save.ShowDialog(this) == DialogResult.OK) e.ResultFilePath = save.FileName;
-                else e.Cancel = true;
-            }
-        };
+        core.DownloadStarting += StartDownload;
         core.NavigationCompleted += (s,e) => {
             if (e.IsSuccess) { status.Visible = false; return; }
             if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
             status.Visible = true;
-            status.Text = "工作台未连接。请从 Pip 菜单重新连接。";
+            status.Text = "工作台未连接。请在系统托盘中右键点击 Pip，选择「重新连接工作台」。";
             failed = true;
         };
+    }
+
+    async void StartDownload(object sender, CoreWebView2DownloadStartingEventArgs e)
+    {
+        e.Handled = true;
+        if (!SameOrigin(e.DownloadOperation.Uri)) { e.Cancel = true; return; }
+        using (e.GetDeferral())
+        {
+            // Showing a modal dialog after the callback returns avoids WebView2 reentrancy.
+            await Task.Yield();
+            await saveDialogs.WaitAsync();
+            try
+            {
+                if (IsDisposed) { e.Cancel = true; return; }
+                using (var save = new SaveFileDialog { FileName = Path.GetFileName(e.ResultFilePath), OverwritePrompt = true })
+                {
+                    if (save.ShowDialog(this) != DialogResult.OK) { e.Cancel = true; return; }
+                    var target = new DownloadTarget(save.FileName);
+                    try
+                    {
+                        e.ResultFilePath = target.Temporary;
+                        TrackDownload(e.DownloadOperation, target);
+                    }
+                    catch { target.Discard(); throw; }
+                }
+            }
+            catch (Exception error)
+            {
+                e.Cancel = true;
+                MessageBox.Show(this, error.Message, "无法保存下载");
+            }
+            finally { saveDialogs.Release(); }
+        }
+    }
+
+    void TrackDownload(CoreWebView2DownloadOperation download, DownloadTarget target)
+    {
+        EventHandler<object> changed = null;
+        changed = async (sender, args) => {
+            var state = download.State;
+            if (state == CoreWebView2DownloadState.InProgress) return;
+            download.StateChanged -= changed;
+            var reason = state == CoreWebView2DownloadState.Interrupted ? download.InterruptReason : CoreWebView2DownloadInterruptReason.None;
+            await Task.Yield();
+            try
+            {
+                if (state == CoreWebView2DownloadState.Completed)
+                {
+                    string alternate = target.Save();
+                    if (alternate != null && !IsDisposed) MessageBox.Show(this, "下载已另存为：\r\n" + alternate, "目标文件已变化");
+                }
+                else if (reason != CoreWebView2DownloadInterruptReason.UserCanceled && !IsDisposed)
+                    MessageBox.Show(this, "下载中断（" + reason + "）。", "下载失败");
+            }
+            catch (Exception error)
+            {
+                if (!IsDisposed) MessageBox.Show(this, error.Message, "保存失败");
+            }
+            finally { target.Discard(); }
+        };
+        download.StateChanged += changed;
     }
     bool SameOrigin(string target)
     {
@@ -83,6 +147,37 @@ internal sealed class Workbench : Form
         return Uri.TryCreate(address, UriKind.Absolute, out expected) &&
             Uri.TryCreate(target, UriKind.Absolute, out next) && next.Scheme == expected.Scheme &&
             String.Equals(next.Authority, expected.Authority, StringComparison.OrdinalIgnoreCase);
+    }
+
+    bool IsConnectionSettings()
+    {
+        if (IsDisposed || web.CoreWebView2 == null) return false;
+        Uri source;
+        var url = web.CoreWebView2.Source;
+        return SameOrigin(url) && Uri.TryCreate(url, UriKind.Absolute, out source) &&
+            source.AbsolutePath == "/" && source.Fragment == "#settings/connection";
+    }
+
+    async void ChooseCodex()
+    {
+        if (choosingCodex || applyingConnection || !IsConnectionSettings()) return;
+        choosingCodex = true;
+        int attempt = generation;
+        try
+        {
+            using (var dialog = new OpenFileDialog {
+                Title = "选择 Codex 可执行文件", Filter = "Codex (codex.exe)|codex.exe", CheckFileExists = true
+            })
+            {
+                string bin = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenAI", "Codex", "bin");
+                if (Directory.Exists(bin)) dialog.InitialDirectory = bin;
+                if (dialog.ShowDialog(this) != DialogResult.OK || generation != attempt || !IsConnectionSettings()) return;
+                var selected = new JavaScriptSerializer().Serialize(dialog.FileName);
+                await web.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('pip:codex-selected',{detail:" + selected + "}))");
+            }
+        }
+        catch (InvalidOperationException) { /* The view was closed while selecting a file. */ }
+        finally { choosingCodex = false; }
     }
     static void External(string target)
     {
@@ -93,9 +188,52 @@ internal sealed class Workbench : Form
         catch (System.ComponentModel.Win32Exception) { }
     }
 
+    internal void ShowSettings(string section)
+    {
+        pendingPage = "#settings/" + section;
+        if (address == null || web.CoreWebView2 == null || status.Visible || applyingConnection) return;
+        web.CoreWebView2.Navigate(address + pendingPage);
+        pendingPage = "";
+    }
+
+    internal void ResetConnection()
+    {
+        if (applyingConnection) return;
+        generation++;
+        address = null;
+        failed = false;
+    }
+
+    async void ApplyConnection(string command)
+    {
+        if (applyingConnection) return;
+        applyingConnection = true;
+        string errorMessage = null;
+        try
+        {
+            var target = await applyConnection(command);
+            if (IsDisposed) return;
+            pendingPage = "#settings/connection";
+            connectionApplied = true;
+            applyingConnection = false;
+            address = null;
+            failed = false;
+            UpdateService(target, "正在重新连接…");
+        }
+        catch (Exception error)
+        {
+            errorMessage = error.Message;
+        }
+        finally { applyingConnection = false; }
+        if (errorMessage == null || IsDisposed || !SameOrigin(web.CoreWebView2.Source)) return;
+        var message = new JavaScriptSerializer().Serialize(errorMessage);
+        try { await web.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('pip:connection-error',{detail:" + message + "}))"); }
+        catch (InvalidOperationException) { /* The view was closed while applying settings. */ }
+    }
+
     internal async void UpdateService(string target, string reason)
     {
-        if (IsDisposed) return;
+        if (IsDisposed || applyingConnection) return;
         if (target == null)
         {
             if (address != null) generation++;
@@ -119,14 +257,16 @@ internal sealed class Workbench : Form
             cookie.IsSecure = false;
             cookie.SameSite = CoreWebView2CookieSameSiteKind.Strict;
             web.CoreWebView2.CookieManager.AddOrUpdateCookie(cookie);
-            web.CoreWebView2.Navigate(target);
+            web.CoreWebView2.Navigate(target + (connectionApplied ? "?connection=applied" : "") + pendingPage);
+            pendingPage = "";
+            connectionApplied = false;
         }
         catch (Exception err)
         {
             if (IsDisposed || generation != attempt) return;
             failed = true;
             status.Visible = true;
-            status.Text = "无法打开工作台。请检查 WebView2 Runtime 和连接设置后重新连接。\r\n" + err.Message;
+            status.Text = "无法打开工作台。请检查 WebView2 Runtime 和连接设置，再从 Pip 托盘菜单重新连接。\r\n" + err.Message;
         }
     }
 }

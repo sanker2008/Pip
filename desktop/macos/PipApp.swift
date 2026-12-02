@@ -8,7 +8,8 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
     var web: WKWebView!
     var origin: URL?
     var connecting = false
-    private var downloads: [ObjectIdentifier: (temporary: URL, destination: URL)] = [:]
+    private var pendingPage: String?
+    private var downloads: [ObjectIdentifier: DownloadTarget] = [:]
     var chooseDestination: (String, NSWindow, @escaping (URL?) -> Void) -> Void = PipApp.savePanel
     let status = NSTextField(wrappingLabelWithString: "")
     var statusItem: NSStatusItem!
@@ -22,8 +23,8 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         let menu = NSMenu()
         let appMenu = NSMenu(title: "Pip")
         appMenu.addItem(action("打开工作台", #selector(showWindow), key: "1"))
-        appMenu.addItem(action("连接设置…", #selector(settings), key: ","))
-        appMenu.addItem(action("远程设备…", #selector(devices)))
+        appMenu.addItem(action("连接设置", #selector(settings), key: ","))
+        appMenu.addItem(action("远程设备", #selector(devices)))
         appMenu.addItem(action("重新连接工作台", #selector(connect), key: "r"))
         appMenu.addItem(action("停止后台服务…", #selector(stopBackend)))
         appMenu.addItem(.separator())
@@ -46,7 +47,9 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         window.center()
         window.setFrameAutosaveName("PipWorkbench")
         let container = NSView()
-        web = WKWebView(frame: .zero)
+        let configuration = WKWebViewConfiguration()
+        configuration.applicationNameForUserAgent = "PipDesktop/1.0"
+        web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -76,7 +79,7 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         return true
     }
     // Helpers communicate only over private process pipes. No native bridge is injected into web content.
-    func host(_ args: [String], completion: @escaping (JSON) -> Void) {
+    func host(_ args: [String], onError: ((String) -> Void)? = nil, completion: @escaping (JSON) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let process = Process()
             var env = ProcessInfo.processInfo.environment
@@ -107,8 +110,8 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
                 DispatchQueue.main.async { completion(json) }
             } catch {
                 DispatchQueue.main.async {
-                    if args.first == "open" { self.connecting = false; self.status.stringValue = "工作台尚未连接。\n请在 Pip 菜单中检查连接设置并重试。" }
-                    self.message("无法完成操作", error.localizedDescription)
+                    if let onError = onError { onError(error.localizedDescription) }
+                    else { self.message("无法完成操作", error.localizedDescription) }
                 }
             }
         }
@@ -125,16 +128,68 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         connecting = true
         status.isHidden = false
         status.stringValue = "正在连接 Pip 工作台…"
-        host(["open"]) { state in
+        host(["open"], onError: { error in
             self.connecting = false
-            guard let path = state["url"] as? String, let url = URL(string: path), let cookie = state["cookie"] as? String,
-                  let session = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": cookie], for: url).first else {
-                self.message("无法打开工作台", "本机会话数据无效。"); return
-            }
-            self.origin = url
-            self.web.configuration.websiteDataStore.httpCookieStore.setCookie(session) {
-                self.web.load(URLRequest(url: url))
-            }
+            self.status.stringValue = "工作台尚未连接。\n" + error
+        }) { state in self.openSession(state) }
+    }
+    private func openSession(_ state: JSON, connectionApplied: Bool = false) {
+        guard let path = state["url"] as? String, let url = URL(string: path), let cookie = state["cookie"] as? String,
+              let session = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": cookie], for: url).first else {
+            connecting = false
+            status.isHidden = false
+            status.stringValue = "本机会话数据无效。请从 Pip 菜单重新连接。"
+            return
+        }
+        origin = url
+        web.configuration.websiteDataStore.httpCookieStore.setCookie(session) {
+            var target = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            target?.fragment = self.pendingPage
+            if connectionApplied { target?.queryItems = [URLQueryItem(name: "connection", value: "applied")] }
+            self.pendingPage = nil
+            self.connecting = false
+            let next = target?.url ?? url
+            if self.web.url == next { self.web.reload() }
+            else { self.web.load(URLRequest(url: next)) }
+        }
+    }
+    @objc func settings() { showSettings("connection") }
+    @objc func devices() { showSettings("devices") }
+    private func showSettings(_ section: String) {
+        showWindow()
+        pendingPage = "settings/" + section
+        guard !connecting, !web.isHidden, let url = origin,
+              var target = URLComponents(url: url, resolvingAgainstBaseURL: false) else { connect(); return }
+        target.fragment = pendingPage
+        pendingPage = nil
+        if let url = target.url { web.load(URLRequest(url: url)) }
+    }
+    private func applyConnection(_ command: String) {
+        guard !connecting else { return }
+        connecting = true
+        host([command], onError: { error in
+            self.connecting = false
+            guard let data = try? JSONSerialization.data(withJSONObject: error, options: .fragmentsAllowed),
+                  let encoded = String(data: data, encoding: .utf8) else { return }
+            self.web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('pip:connection-error',{detail:" + encoded + "}))")
+        }) { state in
+            self.pendingPage = "settings/connection"
+            self.openSession(state, connectionApplied: true)
+        }
+    }
+    private func chooseCodex() {
+        guard !connecting, window.attachedSheet == nil, let source = web.url,
+              source.path == "/", source.fragment == "settings/connection" else { return }
+        let panel = NSOpenPanel()
+        panel.title = "选择 Codex 可执行文件"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.treatsFilePackagesAsDirectories = true
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let selected = panel.url, self.web.url == source, !self.connecting,
+                  let data = try? JSONSerialization.data(withJSONObject: selected.path, options: .fragmentsAllowed),
+                  let encoded = String(data: data, encoding: .utf8) else { return }
+            self.web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('pip:codex-selected',{detail:" + encoded + "}))")
         }
     }
     @objc func stopBackend() {
@@ -161,6 +216,16 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         let local = url.scheme == origin?.scheme && url.host == origin?.host && url.port == origin?.port
+        if local && ["/_pip/apply-connection", "/_pip/enable-lan", "/_pip/choose-codex"].contains(url.path) {
+            decisionHandler(.cancel)
+            guard action.navigationType == .linkActivated, action.targetFrame?.isMainFrame == true, url.query == nil,
+                  web.url?.path == "/", web.url?.fragment == "settings/connection" else { return }
+            DispatchQueue.main.async {
+                if url.path == "/_pip/choose-codex" { self.chooseCodex() }
+                else { self.applyConnection(url.path == "/_pip/enable-lan" ? "enable-lan" : "apply-connection") }
+            }
+            return
+        }
         if action.shouldPerformDownload && local {
             decisionHandler(.download)
         } else if action.targetFrame == nil && local {
@@ -189,10 +254,14 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
                   completionHandler: @escaping (URL?) -> Void) {
         chooseDestination((suggestedFilename as NSString).lastPathComponent, window) { destination in
             guard let destination = destination else { completionHandler(nil); return }
-            // WebKit requires a new destination. Preserve an existing file until every byte is on disk.
-            let temporary = destination.deletingLastPathComponent().appendingPathComponent(".pip-" + UUID().uuidString + ".download")
-            self.downloads[ObjectIdentifier(download)] = (temporary, destination)
-            completionHandler(temporary)
+            do {
+                let target = try DownloadTarget(destination)
+                self.downloads[ObjectIdentifier(download)] = target
+                completionHandler(target.temporary)
+            } catch {
+                completionHandler(nil)
+                self.message("无法保存下载", error.localizedDescription)
+            }
         }
     }
     static func savePanel(_ filename: String, _ window: NSWindow, _ completion: @escaping (URL?) -> Void) {
@@ -203,22 +272,17 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
     }
     func downloadDidFinish(_ download: WKDownload) {
         guard let target = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
-        let manager = FileManager.default
         do {
-            if manager.fileExists(atPath: target.destination.path) {
-                _ = try manager.replaceItemAt(target.destination, withItemAt: target.temporary)
-            } else {
-                try manager.moveItem(at: target.temporary, to: target.destination)
+            if let copy = try target.save() {
+                message("目标文件已变化", "下载已另存为：\n" + copy.path)
             }
         } catch {
-            try? manager.removeItem(at: target.temporary)
             message("保存失败", error.localizedDescription)
         }
+        target.discard()
     }
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        if let target = downloads.removeValue(forKey: ObjectIdentifier(download)) {
-            try? FileManager.default.removeItem(at: target.temporary)
-        }
+        downloads.removeValue(forKey: ObjectIdentifier(download))?.discard()
         if (error as NSError).code != NSURLErrorCancelled { message("下载失败", error.localizedDescription) }
     }
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
