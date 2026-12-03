@@ -101,6 +101,17 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   assert.equal(image.type,'image/webp');
   assert.equal((await sharp(image.data).metadata()).width,40);
   const route = 'api/workbench/bots/' + created.data.id;
+  const memoryRoute = route + '/memory';
+  const memoryView = await remote(memoryRoute);
+  assert.equal(memoryView.status, 200);
+  assert.deepEqual(memoryView.data.entries, []);
+  assert.equal(memoryView.data.stats.active, 0);
+  const memoryExport = await remote(memoryRoute + '/export');
+  assert.equal(memoryExport.status, 200);
+  assert.equal(memoryExport.data.format, 'pip-bot-memory');
+  assert.equal((await remote(memoryRoute + '/import', 'POST', { bundle: memoryExport.data })).status, 200);
+  assert.equal((await remote(memoryRoute + '/import', 'POST', { bundle: {}, mapping: null })).status, 400);
+  assert.equal((await remote(memoryRoute + '/missing', 'PATCH', { text: 'invalid ID' })).status, 404);
   assert.equal((await remote(route,'PATCH',{name:'编剧'})).data.name,'编剧');
   const { pin } = JSON.parse(await readFile(join(dir,'pairing-' + webPort + '.json')));
   const lanPair = await fetch(base+'/api/pair',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({pin})});

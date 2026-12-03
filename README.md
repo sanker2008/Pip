@@ -31,6 +31,10 @@ npm start -- --workspace "/path/to/your/project"
 
 「会话」可以切换 Codex 和 Antigravity。Pip 的 Codex 会话支持续聊、实时回复、发送和停止、模型切换、重命名、归档和恢复，以及收发图片。Windows 的工作台打开 Codex 时会使用桌面原生运行时。需要让桌面与 Pip 实时共享 App Server，并在桌面处理共享会话的权限提示时，可使用[桌面说明中的共享入口](docs/desktop.md)。
 
+## Bot 记忆
+
+Bot 会在通过 Pip 完成工作和续聊时提炼有来源的经验、新知识与用户要求，下次任务按项目读取相关记忆。重启或新建会话后仍可接续。伙伴详情中的「记忆与成长」可查看来源、修正、删除，以及导入导出记忆；自动总结会标明待验证，不把完成次数当成熟练程度。使用方法、迁移和当前边界见 [Bot 记忆与成长](docs/bot-memory.md)。
+
 ## Antigravity
 
 **在 Pip 派工和续聊。** 在工作电脑上安装 Google 官方 Antigravity CLI，用 `agy acp --login` 完成官方登录。在 Pip 创建 Antigravity Bot，选择工作目录，提交第一项工作。Pip 通过本机 `agy acp` 使用公开协议处理会话和工作安排。模型和图片能力由当前 ACP 会话提供。若 Antigravity 请求权限，需在 Pip 桌面原会话中逐次批准或拒绝。

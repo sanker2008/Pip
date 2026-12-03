@@ -1,4 +1,5 @@
 import { messageMarkdown } from './message-markdown.mjs';
+import { stripMemoryBlocks } from './memory-protocol.mjs';
 import { workspaceNav } from './workspace.js';
 import { avatarBackground, setAvatarBackground } from './avatar-presets.js';
 
@@ -643,7 +644,8 @@ function renderMessage(message, actor) {
   }
   if (message.text) {
     const content = element('div', 'markdown');
-    renderMarkdown(content, message.text, message.imageSources);
+    const text = state.bot && message.role === 'assistant' ? stripMemoryBlocks(message.text) : message.text;
+    renderMarkdown(content, text, message.imageSources);
     bubble.append(content);
   }
   const date = new Date(message.timestamp ?? NaN);

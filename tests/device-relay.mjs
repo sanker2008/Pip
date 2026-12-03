@@ -152,6 +152,12 @@ async function makeDevice(id) {
   assert.equal(monsterWorkbench.status,200);
   assert.match(monsterWorkbench.headers.get('content-type'),/^text\/javascript\b/);
   assert.equal(await monsterWorkbench.text(),await readFile(new URL('../web/monster-workbench.js',import.meta.url),'utf8'));
+  for (const name of ['bot-memory.js', 'memory-protocol.mjs']) {
+    const asset = await get(name);
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get('content-type'), /^text\/javascript\b/);
+    assert.equal(await asset.text(), await readFile(new URL('../web/' + name, import.meta.url), 'utf8'));
+  }
   assert.equal((await get('pip-settings.js')).status,200);
   assert.equal((await get('api/local-settings')).status,404);
   const seen = (await manager()).phones[0].lastSeenAt;
@@ -248,6 +254,12 @@ try {
     assert.equal(monsterModule.status,200);
     assert.match(monsterModule.headers.get('content-type'),/^text\/javascript\b/);
     assert.equal(await monsterModule.text(),await readFile(new URL('../web/monster-workbench.js',import.meta.url),'utf8'));
+    for (const name of ['bot-memory.js', 'memory-protocol.mjs']) {
+      const asset = await fetch('http://' + lan + ':' + port + '/' + name);
+      assert.equal(asset.status, 200);
+      assert.match(asset.headers.get('content-type'), /^text\/javascript\b/);
+      assert.equal(await asset.text(), await readFile(new URL('../web/' + name, import.meta.url), 'utf8'));
+    }
     await checkSceneAssets(path => fetch('http://' + lan + ':' + port + '/' + path));
     await checkImages(path => fetch('http://' + lan + ':' + port + '/' + path));
   } finally {

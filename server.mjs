@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { homedir } from 'node:os';
 import { deliverables, openDeliverable } from './lib/deliverables.mjs';
 import { Workbench } from './lib/workbench.mjs';
+import { BotMemory, maxMemoryBundleBytes } from './lib/bot-memory.mjs';
 import { AgyConversations } from './lib/agy-conversations.mjs';
 import { AgyProjects } from './lib/agy-projects.mjs';
 import { botEngine, threadEngine } from './lib/engines.mjs';
@@ -50,7 +51,8 @@ const agyProjects = new AgyProjects(runtimeFile('agy-projects', port));
 const antigravity = new AgyConversations({ workspace, file: runtimeFile('agy-threads', port),
   rootsForProject: id => agyProjects.get(id), imageStore });
 const runner = engine => engine === 'antigravity' ? antigravity : conversations;
-const workbench = new Workbench({ file: runtimeFile('workbench', port), conversations, antigravity, agyProjects, imageStore, workspace });
+const memory = new BotMemory({ file: runtimeFile('bot-memory', port) });
+const workbench = new Workbench({ file: runtimeFile('workbench', port), conversations, antigravity, agyProjects, imageStore, workspace, memory });
 const controlToken = randomBytes(32).toString('hex');
 const gatewayToken = randomBytes(32).toString('hex');
 const web = new WebService(port, gatewayToken);
@@ -416,7 +418,8 @@ async function handle(req, res) {
   if (path === '/api/workbench' || path.startsWith('/api/workbench/')) {
     const canUploadAvatar = (req.method === 'POST' && path === '/api/workbench/bots') ||
       (req.method === 'PATCH' && /^\/api\/workbench\/bots\/[\w-]+$/.test(path));
-    const limit = 256 * 1024 + (canUploadAvatar ? imageLimit * 4 / 3 : 0);
+    const importingMemory = req.method === 'POST' && /^\/api\/workbench\/bots\/[\w-]+\/memory\/import$/.test(path);
+    const limit = importingMemory ? maxMemoryBundleBytes + 64 * 1024 : 256 * 1024 + (canUploadAvatar ? imageLimit * 4 / 3 : 0);
     const data = ['POST', 'PATCH'].includes(req.method) ? await body(req, limit) : {};
     return json(res, 200, await workbench.request(req.method, path, data) ?? {});
   }
@@ -500,6 +503,7 @@ async function handle(req, res) {
     const cursor = url.searchParams.get('cursor');
     if (cursor && cursor.length > 4096) throw new HttpError(400, '记录位置无效。');
     const result = await source.read(id, cursor, !cursor && url.searchParams.get('latest') === '1');
+    workbench.observeBotHistory(id, result);
     if (url.searchParams.get('stream') === '1') delete result.run;
     else if (result.run) result.run = visibleRun(result.run, session.desktop && req.headers['x-pip-local-desktop'] === '1');
     const bot = workbench.botForThread(id);
@@ -525,7 +529,9 @@ async function handle(req, res) {
   if (action === 'send') {
     const model = payload.model == null ? undefined : input(payload.model, 256, '模型');
     const bot = workbench.botForThread(id);
-    const result = await source.send(id, ...messageInput(payload), model, bot ?? {});
+    const [prompt, images] = messageInput(payload);
+    const turnOptions = await workbench.prepareBotTurn(id, prompt, bot ?? {});
+    const result = await source.send(id, prompt, images, model, turnOptions);
     if (result.run) result.run = visibleRun(result.run, session.desktop && req.headers['x-pip-local-desktop'] === '1');
     return json(res, 202, result);
   }

@@ -3,6 +3,7 @@ import { createSettings } from './pip-settings.js';
 import { icon, setWorkspacePage, workspaceNav } from './workspace.js';
 import { avatarPath, botActivity, createMonsterWorkbench } from './monster-workbench.js';
 import { applyAvatarBackgrounds, avatarBackground } from './avatar-presets.js';
+import { createMemoryPanel } from './bot-memory.js';
 
 const $ = id => document.getElementById(id);
 const wb = 'api/workbench';
@@ -165,7 +166,7 @@ function botProfile(bot, activeTasks) {
   const jobs = tasks.filter(t => t.botId === bot.id).reverse().map(t => taskRow(t,activeTasks,false)).join('');
   const runs = sortedRuns().filter(r => r.botId === bot.id).slice(0,5).map(r => runRow(r,false)).join('');
   return '<div class="detail-stack"><div class="actions">' + action('＋ 安排工作','task-new',bot.id,'primary') +
-    action('编辑伙伴','bot-edit',bot.id) +
+    action('编辑伙伴','bot-edit',bot.id) + action('记忆与成长','bot-memory',bot.id) +
     (isDesktop && engineOf(bot) === 'antigravity' ? action('在 Antigravity 桌面新建会话','agy-sidecar',bot.id) : '') + '</div>' +
     '<section><div class="section-head"><h3>项目会话</h3>' + action('＋ 绑定项目','bind',bot.id,'compact') +
     '</div><div class="sheet">' + (sessionRows || empty('绑定项目后，可以安排工作，也可以和这位伙伴继续对话。')) + '</div></section>' +
@@ -430,6 +431,7 @@ async function checkDesktop(initial = false, action) {
 }
 const forms = createForms({state,html,api,wb,idPath,chat,byId,botName,projectLabel,scheduleLabel,dateTime,statuses,
   action,toast,refresh,loadCatalog,engineOf,engineLabel,botAvatar});
+let memoryPanel;
 const showSettings = createSettings({ $, api, html, dateTime, refreshName: presence });
 workspaceNav(locationView().page);
 $('desktop-restart').onclick = () => {
@@ -477,6 +479,10 @@ document.addEventListener('click', async event => {
   if (name === 'bot-template') return forms.openBot(null,roleTemplates[id]);
   if (name === 'bot-new') return forms.openBot();
   if (name === 'bot-edit') return forms.openBot(byId('bots',id));
+  if (name === 'bot-memory') {
+    memoryPanel ??= createMemoryPanel({api,html,dateTime,chat,toast,state});
+    return memoryPanel.open(byId('bots',id));
+  }
   if (name === 'agy-sidecar' && isDesktop) return forms.openSidecar(byId('bots',id));
   if (name === 'task-new') return forms.openTask(null,id);
   if (name === 'task-for-binding') {
