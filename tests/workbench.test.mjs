@@ -97,6 +97,41 @@ test('Bot avatars are normalized, survive ordinary edits and restart, and can be
   assert.equal(new Workbench(options).botForThread(threadId).avatarUrl, null);
 });
 
+test('Bot backgrounds accept custom colors, survive edits and restart, and can return to the default', async t => {
+  const { api, bot, work, options } = await setup(t);
+  assert.equal(bot.avatarBackground, undefined);
+  const added = await api('POST', '/bots', { name: '自定义配色', avatarBackground: '#A1b2C3' });
+  assert.equal(added.avatarBackground, '#a1b2c3');
+  const path = '/bots/' + bot.id;
+  await api('PATCH', path, { avatarBackground: '#123AbC' });
+  const { threadId } = await api('POST', '/bindings', { botId: bot.id });
+  assert.equal(work.botForThread(threadId).avatarBackground, '#123abc');
+  assert.equal((await api('PATCH', path, { name: 'Writer' })).avatarBackground, '#123abc');
+  assert.equal(work.snapshot().bots.find(item => item.id === bot.id).avatarBackground, '#123abc');
+
+  const reopened = new Workbench(options);
+  assert.equal(reopened.botForThread(threadId).avatarBackground, '#123abc');
+  const reset = await reopened.request('PATCH', '/api/workbench' + path, { avatarBackground: null });
+  assert.equal(reset.avatarBackground, null);
+  assert.equal(new Workbench(options).botForThread(threadId).avatarBackground, null);
+  assert.equal((await reopened.request('POST', '/api/workbench/bots', { name: '默认配色', avatarBackground: null })).avatarBackground, null);
+});
+
+test('invalid Bot background colors reject the entire create or edit without changing saved state', async t => {
+  const { api, bot, work, options } = await setup(t);
+  const path = '/bots/' + bot.id;
+  await api('PATCH', path, { avatarBackground: '#112233' });
+  const before = structuredClone(work.snapshot());
+  const saved = await readFile(options.file, 'utf8');
+  for (const avatarBackground of ['', '#abc', '112233', '#11223344', '#gg1122', '#112233\n', 'red', {}, [], 123, false]) {
+    await assert.rejects(api('PATCH', path, { name: 'Must not change', avatarBackground }), { status: 400 });
+    await assert.rejects(api('POST', '/bots', { name: 'Must not be created', avatarBackground }), { status: 400 });
+    assert.deepEqual(work.snapshot(), before);
+    assert.equal(await readFile(options.file, 'utf8'), saved);
+  }
+  assert.deepEqual(new Workbench(options).snapshot(), before);
+});
+
 test('Antigravity work resolves its own project, exposes permission waiting and reconciles through the same engine', async t => {
   const { options, threads, bot: codex } = await setup(t);
   const antigravity = new Threads();

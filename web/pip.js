@@ -1,7 +1,8 @@
 import { createForms } from './pip-forms.js';
-import { avatarBackgroundStyle } from './avatar-presets.js';
 import { createSettings } from './pip-settings.js';
 import { icon, setWorkspacePage, workspaceNav } from './workspace.js';
+import { avatarPath, botActivity, createMonsterWorkbench } from './monster-workbench.js';
+import { applyAvatarBackgrounds, avatarBackground } from './avatar-presets.js';
 
 const $ = id => document.getElementById(id);
 const wb = 'api/workbench';
@@ -27,7 +28,7 @@ const dateTime = value => value ? new Intl.DateTimeFormat('zh-CN', {
   month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23',
 }).format(new Date(value)) : '—';
 const byId = (collection, id) => state.data[collection].find(entry => entry.id === id);
-const botName = id => byId('bots', id)?.name ?? '已移除的 Bot';
+const botName = id => byId('bots', id)?.name ?? '已移除的伙伴';
 const roleTemplates = {
   writer: { name:'编剧', instructions:'根据项目中的人物设定和已有剧情撰写剧本，保持角色和情节连贯，按集整理分场稿。', skills:[] },
   artist: { name:'美术', instructions:'根据定稿剧本和角色参考图制作场景与角色资产，保持风格一致，并按集整理产出。', skills:['newapi-imagegen'] },
@@ -42,9 +43,9 @@ let landingPage = 'team';
 const filters = {
   tasks: {query:'', status:'all', labels:[['all','全部'],['active','进行中'],['scheduled','已安排'],['manual','按需'],['paused','已暂停'],['ended','已结束']]},
   runs: {query:'', status:'all', labels:[['all','全部'],['active','进行中'],['completed','已完成'],['failed','执行失败'],['interrupted','已停止']]},
-  team: {query:'', status:'all', labels:[]},
+  team: {query:'', status:'all', labels:[['all','全部'],['active','工作中'],['idle','待命']]},
 };
-const pageNames = {tasks:'工作安排',runs:'运行记录',team:'Bot 团队',settings:'设置'};
+const pageNames = {tasks:'工作安排',runs:'运行记录',team:'工作台',settings:'设置'};
 const routeId = (page, id) => '#' + (page === 'team' ? 'bot' : page) + '/' + encodeURIComponent(id);
 const viewId = Array.from(crypto.getRandomValues(new Uint8Array(12)), n => n.toString(16).padStart(2,'0')).join('');
 
@@ -62,6 +63,7 @@ async function api(path, method = 'GET', body, signal) {
   return result;
 }
 function gate(needPair, message = '') {
+  document.body.classList.remove('cave-home');
   state.online = false;
   state.paired = false;
   refreshRequest?.abort();
@@ -85,7 +87,7 @@ function gate(needPair, message = '') {
   $('reconnect').hidden = needPair && !remote;
   $('gate-description').textContent = needPair ? remote ?
     '请在电脑的远程访问设置中生成配对二维码，用这台设备扫码并在电脑上确认。' :
-    '输入电脑上的 8 位配对码，即可管理 Bot 和安排工作。' : '请确认电脑上的 Pip 服务已启动，然后重新连接。';
+    '输入电脑上的 8 位配对码，即可管理伙伴和安排工作。' : '请确认电脑上的 Pip 服务已启动，然后重新连接。';
   $('gate-error').textContent = message;
 }
 function toast(message) {
@@ -109,15 +111,13 @@ function action(label, name, id, css='') {
   return '<button type="button" data-action="' + html(name) + '" data-id="' + html(id) +
     '" class="' + html(css) + '">' + (add ? icon('plus') : '') + html(add ? label.slice(2) : label) + '</button>';
 }
-customElements.define('bot-avatar', class extends HTMLElement {
-  connectedCallback() { this.style.background = avatarBackgroundStyle(this.dataset.background); }
-});
-
 function botAvatar(bot, lazy = false) {
   const url = bot?.avatarUrl;
-  const src = typeof url === 'string' && /^\/api\/images\/[a-f0-9]{64}\.webp$/.test(url) ? ' src=".' + url + '"' : '';
-  return '<bot-avatar class="bot-avatar" aria-hidden="true" data-background="' + html(bot?.avatarBackground ?? '') + '">' + icon('robot') + '<img alt="" decoding="async"' +
-    (lazy ? ' loading="lazy"' : '') + src + '></bot-avatar>';
+  const fallback = avatarPath(bot);
+  const src = typeof url === 'string' && /^\/api\/images\/[a-f0-9]{64}\.webp$/.test(url) ? '.' + url : fallback;
+  return '<span class="bot-avatar" data-avatar-background="' + avatarBackground(bot?.avatarBackground) +
+    '" aria-hidden="true">' + icon('robot') + '<img alt="" decoding="async"' +
+    (lazy ? ' loading="lazy"' : '') + (bot ? ' src="' + src + '" data-fallback="' + fallback + '"' : '') + '></span>';
 }
 document.addEventListener('load', event => {
   const image = event.target;
@@ -125,6 +125,13 @@ document.addEventListener('load', event => {
     image.setAttribute('data-loaded','');
   }
 },true);
+document.addEventListener('error', event => {
+  const image = event.target;
+  if (image instanceof HTMLImageElement && image.dataset.fallback && image.getAttribute('src') !== image.dataset.fallback) {
+    image.src = image.dataset.fallback;
+  }
+},true);
+const monsters = createMonsterWorkbench({ state, html, icon, action, botAvatar, engineLabel, engineOf, botName, dateTime, statuses });
 function row(href, title, sub, flag, selected, leading = '') {
   return '<a class="row" href="' + html(href) + '"' + (selected ? ' aria-current="true"' : '') +
     '>' + leading + '<span class="row-main"><strong>' + html(title) + '</strong><span>' + html(sub) +
@@ -158,12 +165,12 @@ function botProfile(bot, activeTasks) {
   const jobs = tasks.filter(t => t.botId === bot.id).reverse().map(t => taskRow(t,activeTasks,false)).join('');
   const runs = sortedRuns().filter(r => r.botId === bot.id).slice(0,5).map(r => runRow(r,false)).join('');
   return '<div class="detail-stack"><div class="actions">' + action('＋ 安排工作','task-new',bot.id,'primary') +
-    action('编辑 Bot','bot-edit',bot.id) +
+    action('编辑伙伴','bot-edit',bot.id) +
     (isDesktop && engineOf(bot) === 'antigravity' ? action('在 Antigravity 桌面新建会话','agy-sidecar',bot.id) : '') + '</div>' +
     '<section><div class="section-head"><h3>项目会话</h3>' + action('＋ 绑定项目','bind',bot.id,'compact') +
-    '</div><div class="sheet">' + (sessionRows || empty('绑定项目后，可以为该项目安排工作，也可以直接和 Bot 对话。')) + '</div></section>' +
-    '<section><h3>最近运行</h3><div class="sheet">' + (runs || empty('这个 Bot 还没有运行记录。')) + '</div></section>' +
-    '<section><h3>工作安排</h3><div class="sheet">' + (jobs || empty('这个 Bot 还没有工作安排。')) + '</div></section>' +
+    '</div><div class="sheet">' + (sessionRows || empty('绑定项目后，可以安排工作，也可以和这位伙伴继续对话。')) + '</div></section>' +
+    '<section><h3>最近运行</h3><div class="sheet">' + (runs || empty('这位伙伴还没有运行记录。')) + '</div></section>' +
+    '<section><h3>工作安排</h3><div class="sheet">' + (jobs || empty('这位伙伴还没有工作安排。')) + '</div></section>' +
     '<section><h3>工作说明</h3><pre class="result">' + html(bot.instructions || '尚未填写。') + '</pre></section>' +
     (bot.skills.length ? '<section><h3>技能</h3><div class="taglist">' + bot.skills.map(s => chip(s)).join('') + '</div></section>' : '') + '</div>';
 }
@@ -175,9 +182,12 @@ function update(id, markup) {
   const active = document.activeElement;
   const href = node.contains(active) && active?.getAttribute('href');
   const key = node.contains(active) && active?.dataset.action;
+  const focusKey = node.contains(active) && active?.dataset.focusKey;
   const dataId = active?.dataset?.id || '';
   node.innerHTML = markup;
-  if (href) node.querySelector('a[href="' + CSS.escape(href) + '"]')?.focus({preventScroll:true});
+  applyAvatarBackgrounds(node);
+  if (focusKey) node.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]')?.focus({preventScroll:true});
+  else if (href) node.querySelector('a[href="' + CSS.escape(href) + '"]')?.focus({preventScroll:true});
   else if (key) node.querySelector('[data-action="' + CSS.escape(key) + '"][data-id="' + CSS.escape(dataId) + '"]')?.focus({preventScroll:true});
 }
 function locationView() {
@@ -191,6 +201,7 @@ function draw(navigate=false) {
   const {page,id} = locationView();
   const changed = currentPage !== page;
   currentPage = page;
+  if (page !== 'team') document.body.classList.remove('cave-home');
   setWorkspacePage(page);
   $('settings').hidden = page !== 'settings';
   $('board').hidden = page === 'settings';
@@ -215,27 +226,44 @@ function draw(navigate=false) {
   const activeTasks = new Set(state.data.runs.filter(liveRun).map(r => r.taskId));
   const query = filter.query.trim().toLocaleLowerCase();
   const visible = entries.filter(entry => {
-    const status = page === 'tasks' ? taskState(entry,activeTasks) : liveRun(entry) ? 'active' : entry.status;
+    const status = page === 'team' ? (botActivity(entry.id, state.data.runs).run ? 'active' : 'idle') :
+      page === 'tasks' ? taskState(entry,activeTasks) : liveRun(entry) ? 'active' : entry.status;
     const words = page === 'team' ? [entry.name,engineLabel(entry),entry.model,entry.instructions,...entry.skills] :
       [entry.title,botName(entry.botId),projectLabel(entry)];
     return (filter.status === 'all' || filter.status === status) && words.join(' ').toLocaleLowerCase().includes(query);
   });
   // Preserve a deep link even when the target is outside the current filter.
-  const selected = id ? entries.find(entry => encodeURIComponent(entry.id) === id) : visible[0];
+  const selected = id ? entries.find(entry => encodeURIComponent(entry.id) === id) : page === 'team' ? undefined : visible[0];
   const hasDetail = Boolean(selected);
+  const teamHome = page === 'team' && !hasDetail;
+  document.body.classList.toggle('cave-home', teamHome);
+  $('board').dataset.page = page;
+  $('board').classList.toggle('team-home', teamHome);
+  $('board').classList.toggle('team-detail', page === 'team' && hasDetail);
+  $('team-overview').hidden = !teamHome;
+  $('workbench-aside').hidden = !teamHome;
+  $('collection-heading').hidden = !teamHome;
+  $('board-layout').classList.toggle('team-layout', teamHome);
+  if (teamHome) {
+    update('team-overview', monsters.overview());
+    update('workbench-aside', monsters.sidebar());
+  }
   $('board-layout').dataset.selected = id && hasDetail ? 'true' : 'false';
   $('inspector').hidden = !hasDetail;
   $('board-layout').classList.toggle('has-detail',hasDetail);
   $('filters').hidden = !entries.length;
   if (changed) {
     $('search').value = filter.query;
-    $('search').placeholder = page === 'team' ? '搜索 Bot、引擎、模型或技能' : '搜索名称、Bot 或项目';
+    $('search').placeholder = page === 'team' ? '搜索伙伴、引擎或技能' : '搜索名称、伙伴或项目';
   }
-  const primary = page === 'team' ? action('＋ 新建 Bot','bot-new','','primary') :
+  const primary = page === 'team' ? action('＋ 添加伙伴','bot-new','','primary') :
     page === 'tasks' && entries.length ? action('＋ 安排工作','task-new','','primary') : '';
-  update('page-heading','<header class="page-head"><div><h1 tabindex="-1">' + pageNames[page] +
-    '</h1><span class="page-count">' + entries.length + (page === 'team' ? ' 个 Bot' : page === 'tasks' ? ' 项工作' : ' 条记录') +
-    '</span></div><div class="actions">' + action('刷新','refresh-view','') + primary + '</div></header>');
+  const title = pageNames[page];
+  const subtitle = teamHome ? '欢迎回来，伙伴们都在这里。' : page === 'team' ? '查看伙伴配置、项目会话和工作记录。' :
+    page === 'tasks' ? '为伙伴安排任务，选择立即执行或定时运行。' : '查看任务进度、执行结果和交付文件。';
+  update('page-heading','<div class="page-breadcrumb"><span>Pip</span><span aria-hidden="true">/</span>' + pageNames[page] + '</div>' +
+    '<header class="page-head"><div class="page-title"><h1 tabindex="-1">' + title + '</h1><p>' + subtitle + '</p></div>' +
+    '<div class="actions">' + action('刷新','refresh-view','','refresh-button') + primary + '</div></header>');
   update('status-filters',filter.labels.map(([value,label]) =>
     '<button type="button" data-action="filter" data-id="' + value + '" aria-pressed="' + (filter.status === value) + '">' +
     label + '</button>').join(''));
@@ -243,18 +271,17 @@ function draw(navigate=false) {
     const active = selected === entry;
     if (page === 'tasks') return taskRow(entry,activeTasks,active);
     if (page === 'runs') return runRow(entry,active);
-    const antigravity = engineOf(entry) === 'antigravity';
-    return row(routeId('team',entry.id),entry.name,engineLabel(entry),antigravity ? '' : chip(entry.skills.length + ' 项技能'),active,botAvatar(entry,true));
+    if (teamHome) return monsters.card(entry);
+    const activity = botActivity(entry.id, state.data.runs);
+    return row(routeId('team',entry.id),entry.name,engineLabel(entry),chip(activity.label,activity.kind),active,botAvatar(entry,true));
   }).join('');
   const emptyState = query || filter.status !== 'all' ? '<div class="empty-state"><h2>没有匹配的结果</h2>' +
     action('清除筛选','clear-filters','') + '</div>' : page === 'runs' ? '<div class="empty-state">' + icon('terminal') +
     '<h2>还没有运行记录</h2><p>到工作安排运行一项工作，就能在这里查看进度和交付文件。</p><a class="button" href="#tasks">查看工作安排</a></div>' :
     page === 'tasks' ? '<div class="empty-state">' + icon('calendar') +
-    '<h2>还没有工作安排</h2><p>为 Bot 指定项目和工作要求，再选择立即执行或定时运行。</p>' +
-    action(bots.length ? '＋ 安排工作' : '＋ 创建第一个 Bot',bots.length ? 'task-new' : 'bot-new','','primary') + '</div>' :
-    '<div class="empty-state">' + icon('robot') + '<h2>创建第一个 Bot</h2><p>为 Bot 选择执行引擎，写下它的工作职责。</p><div class="actions">' +
-    action('使用编剧模板','bot-template','writer') + action('使用美术模板','bot-template','artist') + '</div></div>';
-  update('content',rows ? '<div class="record-list">' + rows + '</div>' : emptyState);
+    '<h2>还没有工作安排</h2><p>为伙伴指定项目和工作要求，再选择立即执行或定时运行。</p>' +
+    action(bots.length ? '＋ 安排工作' : '＋ 添加伙伴',bots.length ? 'task-new' : 'bot-new','','primary') + '</div>' : monsters.empty();
+  update('content',teamHome ? monsters.scene(visible,emptyState,filter.status + ':' + query) : rows ? '<div class="record-list">' + rows + '</div>' : emptyState);
   if (!selected) {
     forms.clearDetail();
   } else {
@@ -328,7 +355,7 @@ async function refresh(force=false) {
     if (!state.paired) gate(false,error.message);
     else {
       $('offline').hidden = false;
-      $('offline').querySelector('span').textContent = '连接中断，正在重试。' + error.message;
+      $('offline').querySelector('span').textContent = '连接中断，当前显示上次同步的数据。正在重试。' + error.message;
       $('workspace-device').parentElement?.setAttribute('data-offline','');
     }
   } finally {
@@ -421,6 +448,12 @@ document.addEventListener('click', async event => {
   const el = event.target.closest('button[data-action]');
   if (!el) return;
   const {action:name,id} = el.dataset;
+  if (name === 'cave-page') {
+    monsters.movePage(id === '-1' ? -1 : 1);
+    draw();
+    $('content').querySelector('.cave-character')?.focus({preventScroll:true});
+    return;
+  }
   if (name === 'filter') {
     filters[currentPage].status = id;
     return draw();

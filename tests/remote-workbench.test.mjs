@@ -93,7 +93,8 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   cookie = paired.cookies[0].split(';')[0];
   const png = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#2d6ddd' } }).png().toBuffer();
   const avatar = 'data:image/png;base64,' + png.toString('base64');
-  const created = await remote('api/workbench/bots','POST',{name:'编辑',avatar}); assert.equal(created.status,200);
+  const created = await remote('api/workbench/bots','POST',{name:'编辑',avatar,avatarBackground:'#A1B2C3'}); assert.equal(created.status,200);
+  assert.equal(created.data.avatarBackground,'#a1b2c3');
   const avatarRoute = '.' + created.data.avatarUrl;
   const image = await remote(avatarRoute);
   assert.equal(image.status,200);
@@ -107,6 +108,10 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   const local = await fetch(base+'/api/workbench',{headers:{Cookie:lanCookie}}).then(r=>r.json());
   assert.equal(local.bots[0].name,'编剧');
   assert.equal(local.bots[0].avatarUrl,created.data.avatarUrl);
+  assert.equal(local.bots[0].avatarBackground,'#a1b2c3');
+  assert.equal((await remote(route,'PATCH',{avatarBackground:'#123456'})).data.avatarBackground,'#123456');
+  assert.equal((await remote(route,'PATCH',{avatarBackground:'red'})).status,400);
+  assert.equal((await remote(route,'PATCH',{avatarBackground:null})).data.avatarBackground,null);
   assert.equal((await remote(route,'PATCH',{avatar:null})).data.avatarUrl,null);
   assert.equal((await remote('api/workbench/tasks','POST',{botId:created.data.id,title:'每日剧本',prompt:'写剧本',
     schedule:{kind:'daily',time:'23:59'},enabled:false})).status,200);

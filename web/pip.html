@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#f5f7f3">
+  <meta name="theme-color" content="#f7f8f5">
   <meta name="color-scheme" content="light dark">
   <script src="./theme.js"></script>
-  <title>Pip</title>
+  <title>工作台 · Pip</title>
   <link rel="icon" href="./codex-link.png" type="image/png">
   <link rel="stylesheet" href="./workspace.css">
   <link rel="stylesheet" href="./pip.css">
+  <link rel="stylesheet" href="./cave-workbench.css">
   <script type="module" src="./pip.js"></script>
 </head>
 <body>
@@ -21,7 +22,9 @@
       
       <div id="board">
         <div id="page-heading"></div>
+        <section id="team-overview" aria-label="工作台概览" hidden></section>
         <div id="filters">
+          <h2 id="collection-heading" hidden>我的伙伴</h2>
           <label class="search-field"><svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#search"/></svg>
             <span class="visually-hidden">搜索当前列表</span><input id="search" type="search" placeholder="搜索当前列表" autocomplete="off">
           </label>
@@ -33,6 +36,7 @@
             <header id="inspector-heading"></header>
             <div id="inspector-body"></div>
           </aside>
+          <aside id="workbench-aside" aria-label="工作动态与快捷入口" hidden></aside>
         </div>
       </div>
       <section id="settings" class="settings-page" hidden>

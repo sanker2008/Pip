@@ -34,6 +34,20 @@ async function until(check) {
   }
   throw Error('Timed out waiting for relay or device');
 }
+async function checkSceneAssets(get) {
+  const images = ['cave-room', 'workbench', ...Array.from({ length: 32 }, (_, index) => 'monster-' + String(index + 1).padStart(2, '0'))];
+  for (const [path, type] of [
+    ['cave-workbench.css', 'text/css'],
+    ['scene-assets.js', 'text/javascript'],
+    ...images.map(name => ['scene/' + name + '.webp', 'image/webp']),
+  ]) {
+    const response = await get(path);
+    assert.equal(response.status, 200, 'scene asset status: ' + path);
+    assert.equal(response.headers.get('content-type')?.split(';')[0], type, 'scene asset MIME: ' + path);
+    const expected = await readFile(new URL('../web/' + path, import.meta.url));
+    assert.ok(Buffer.from(await response.arrayBuffer()).equals(expected), 'scene asset content: ' + path);
+  }
+}
 async function makeDevice(id) {
   const local = createServer((req, res) => {
     if (req.url === '/api/events') {
@@ -134,6 +148,10 @@ async function makeDevice(id) {
   assert.match(chatPage, /id="send"/);
   assert.equal((await get('workspace.css')).status,200);
   assert.equal((await get('workspace.js')).status,200);
+  const monsterWorkbench = await get('monster-workbench.js');
+  assert.equal(monsterWorkbench.status,200);
+  assert.match(monsterWorkbench.headers.get('content-type'),/^text\/javascript\b/);
+  assert.equal(await monsterWorkbench.text(),await readFile(new URL('../web/monster-workbench.js',import.meta.url),'utf8'));
   assert.equal((await get('pip-settings.js')).status,200);
   assert.equal((await get('api/local-settings')).status,404);
   const seen = (await manager()).phones[0].lastSeenAt;
@@ -201,6 +219,7 @@ try {
   await until(async () => (await fetch(origin + '/link/' + '0'.repeat(32) + '/')).ok);
   const a = await makeDevice(ids[0]),
     b = await makeDevice(ids[1]);
+  await checkSceneAssets(a.get);
   async function checkImages(get) {
     const response = await get(imagePath);
     assert.equal(response.status, 200);
@@ -225,6 +244,11 @@ try {
     { env: { ...process.env, CODEX_LINK_GATEWAY_TOKEN: 'test' } });
   try {
     await until(async () => (await fetch('http://' + lan + ':' + port + '/')).ok);
+    const monsterModule = await fetch('http://' + lan + ':' + port + '/monster-workbench.js');
+    assert.equal(monsterModule.status,200);
+    assert.match(monsterModule.headers.get('content-type'),/^text\/javascript\b/);
+    assert.equal(await monsterModule.text(),await readFile(new URL('../web/monster-workbench.js',import.meta.url),'utf8'));
+    await checkSceneAssets(path => fetch('http://' + lan + ':' + port + '/' + path));
     await checkImages(path => fetch('http://' + lan + ':' + port + '/' + path));
   } finally {
     const done = once(gateway, 'exit');

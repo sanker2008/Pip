@@ -1,6 +1,6 @@
 import { messageMarkdown } from './message-markdown.mjs';
-import { avatarBackgroundStyle } from './avatar-presets.js';
 import { workspaceNav } from './workspace.js';
+import { avatarBackground, setAvatarBackground } from './avatar-presets.js';
 
 const $ = (id) => document.getElementById(id);
 workspaceNav('chat');
@@ -288,7 +288,7 @@ function renderList() {
     nodes.push(group);
   }
   const empty = query ? '没有匹配的会话' : state.archived ? '暂无归档会话' :
-    selectedAntigravity() ? '暂无 Antigravity 会话。在 Bot 团队打开一个项目会话。' : '暂无会话';
+    selectedAntigravity() ? '暂无 Antigravity 会话。在工作台打开一个项目会话。' : '暂无会话';
   $('threads').replaceChildren(...(nodes.length ? nodes : [element('p', 'empty', empty)]));
   restoreFocus?.focus({ preventScroll: true });
 }
@@ -374,11 +374,11 @@ function updateChatContext() {
   $('chat-context').hidden = !run && !bot;
   botName.hidden = !bot;
   const avatarPath = /^\/api\/images\/[a-f0-9]{64}\.webp$/.test(bot?.avatarUrl) ? bot.avatarUrl : '';
-  const background = bot?.avatarBackground || '';
-  if (bot && (botName.title !== bot.name || botName.dataset.avatar !== avatarPath || botName.dataset.background !== background)) {
+  const background = avatarBackground(bot?.avatarBackground);
+  if (bot && (botName.title !== bot.name || botName.dataset.avatar !== avatarPath || botName.dataset.avatarBackground !== background)) {
     const avatar = element('span', 'chat-bot-avatar');
-    avatar.style.background = avatarBackgroundStyle(background);
     avatar.setAttribute('aria-hidden', 'true');
+    setAvatarBackground(avatar, background);
     const fallback = icon('robot');
     avatar.append(fallback);
     if (avatarPath) {
@@ -392,10 +392,10 @@ function updateChatContext() {
       image.src = '.' + avatarPath;
       avatar.append(image);
     }
-    botName.replaceChildren(avatar, element('span', 'chat-bot-label', 'Bot · ' + bot.name));
+    botName.replaceChildren(avatar, element('span', 'chat-bot-label', '伙伴 · ' + bot.name));
     botName.title = bot.name;
     botName.dataset.avatar = avatarPath;
-    botName.dataset.background = background;
+    botName.dataset.avatarBackground = background;
   }
   returnRun.hidden = !run;
   if (run) returnRun.href = './#runs/' + encodeURIComponent(run);
@@ -1182,8 +1182,8 @@ $('choose-model').addEventListener('click', async () => {
     const botModel = state.bot?.model;
     const defaultId = botModel || result.current;
     const defaultModel = result.models.find(({ id }) => id === defaultId)?.name ?? defaultId;
-    const defaultOption = botModel ? '使用 Bot 默认模型' : selectedAntigravity() ? '跟随 Antigravity' : '沿用当前模型';
-    $('model-current').textContent = botModel ? 'Bot 默认使用 ' + defaultModel + '。手动选择仅覆盖下一轮。' :
+    const defaultOption = botModel ? '使用伙伴默认模型' : selectedAntigravity() ? '跟随 Antigravity' : '沿用当前模型';
+    $('model-current').textContent = botModel ? '伙伴默认使用 ' + defaultModel + '。手动选择仅覆盖下一轮。' :
       defaultModel ? '沿用会话模型 ' + defaultModel : selectedAntigravity() ? '使用 Antigravity 的默认模型' : '使用电脑的默认模型';
     option.replaceChildren(new Option(defaultOption, ''),
       ...result.models.map(({ id, name }) => new Option(name, id)));

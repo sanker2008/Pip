@@ -1,5 +1,5 @@
 const pages = [
-  ['team', './#team', 'robot', 'Bot 团队'],
+  ['team', './#team', 'robot', '工作台'],
   ['tasks', './#tasks', 'calendar', '工作安排'],
   ['runs', './#runs', 'terminal', '运行记录'],
   ['chat', './chat', 'conversation', '会话'],
@@ -14,9 +14,14 @@ export function workspaceNav(active) {
   const rail = document.getElementById('workspace-nav');
   const links = pages.map(([id, href, glyph, title]) =>
     '<a data-page="' + id + '" href="' + href + '">' + icon(glyph) + '<span>' + title + '</span></a>');
-  rail.innerHTML = '<a class="workspace-brand" href="./"><img src="./codex-link.png" width="30" height="30" alt="">Pip<small id="workbench-version" hidden></small></a>' +
+  rail.innerHTML = '<a class="workspace-brand" href="./"><img src="./codex-link.png" width="44" height="44" alt="">' +
+    '<span class="workspace-brand-copy"><span class="workspace-brand-name">Pip<small id="workbench-version" hidden></small></span>' +
+    '<span class="workspace-brand-subtitle">AI 工作空间</span></span></a>' +
+    '<p class="workspace-caption" aria-hidden="true">WORKSPACE</p>' +
     '<nav class="workspace-pages" aria-label="Pip 工作台">' + links.slice(0, 4).join('') +
     '<div class="workspace-utility">' + links[4] + '</div></nav>' +
+    '<div class="workspace-companion"><img src="./avatars/monster-07.png" width="44" height="44" alt="" loading="lazy">' +
+    '<p>管理伙伴与项目<br>查看任务进度</p></div>' +
     '<div class="workspace-connection"><i aria-hidden="true"></i><span id="workspace-device">本机服务</span></div>';
   setWorkspacePage(active);
 }

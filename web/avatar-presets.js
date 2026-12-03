@@ -24,7 +24,59 @@ export const avatarBackgrounds = [
 ];
 
 export function avatarBackgroundStyle(value) {
-  if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) return value;
-  const preset = avatarBackgrounds.find(item => item.id === value);
+  const background = avatarBackground(value);
+  if (background.startsWith('#')) return background;
+  const preset = avatarBackgrounds.find(item => item.id === background);
   return preset ? 'linear-gradient(135deg,' + preset.colors.join(',') + ')' : '';
+}
+
+// Familiar platform colors are optional visual cues, never platform bindings.
+export const avatarBackgroundPresets = [
+  { name: '微信绿', color: '#07c160' },
+  { name: '飞书蓝', color: '#3370ff' },
+  { name: '小红书红', color: '#ff2442' },
+  { name: '淘宝橙', color: '#ff5000' },
+  { name: '美团黄', color: '#ffc300' },
+  { name: 'B站粉', color: '#fb7299' },
+  { name: 'Telegram 天蓝', color: '#26a5e4' },
+  { name: 'Discord 蓝紫', color: '#5865f2' },
+  { name: 'Slack 深紫', color: '#4a154b' },
+  { name: 'GitHub 墨黑', color: '#24292f' },
+  { name: 'Amazon 金橙', color: '#ff9900' },
+  { name: 'Shopify 草绿', color: '#95bf47' },
+];
+
+export function avatarBackground(value) {
+  if (typeof value === 'string' && value.length === 7 && /^#[a-f\d]{6}$/i.test(value)) return value.toLowerCase();
+  return avatarBackgrounds.some(item => item.id === value) ? value : '';
+}
+
+export function setAvatarBackground(node, value) {
+  const background = avatarBackground(value);
+  if (!background) {
+    delete node.dataset.avatarBackground;
+    node.style.removeProperty('--avatar-bg');
+    node.style.removeProperty('--avatar-ink');
+    return;
+  }
+  const colors = avatarBackgrounds.find(item => item.id === background)?.colors || [background];
+  const luminances = colors.map(color => {
+    const channels = color.slice(1).match(/../g).map(hex => {
+      const channel = parseInt(hex, 16) / 255;
+      return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+    });
+    return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+  });
+  const blackContrast = (Math.min(...luminances) + .05) / .05;
+  const whiteContrast = 1.05 / (Math.max(...luminances) + .05);
+  node.dataset.avatarBackground = background;
+  // Set properties through the DOM so custom colors work with the strict CSP.
+  node.style.setProperty('--avatar-bg', avatarBackgroundStyle(background));
+  node.style.setProperty('--avatar-ink', blackContrast >= whiteContrast ? '#000000' : '#ffffff');
+}
+
+export function applyAvatarBackgrounds(root) {
+  for (const node of root.querySelectorAll('.bot-avatar[data-avatar-background]')) {
+    setAvatarBackground(node, node.dataset.avatarBackground);
+  }
 }

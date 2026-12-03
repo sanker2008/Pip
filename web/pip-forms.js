@@ -1,4 +1,4 @@
-import { avatarPresets, avatarBackgrounds, avatarBackgroundStyle } from './avatar-presets.js';
+import { avatarPresets, avatarBackgrounds, avatarBackgroundStyle, avatarBackgroundPresets, avatarBackground, applyAvatarBackgrounds, setAvatarBackground } from './avatar-presets.js';
 
 export function createForms(ctx) {
   const {state, html, api, wb, idPath, chat, byId, botName, projectLabel, scheduleLabel,
@@ -62,6 +62,7 @@ export function createForms(ctx) {
     revision++;
     document.getElementById('dialog-title').textContent = title;
     body.innerHTML = markup;
+    applyAvatarBackgrounds(body);
     if (!wasOpen) dialog.showModal();
     else body.querySelector('[autofocus], input, select, button')?.focus();
   }
@@ -93,6 +94,13 @@ export function createForms(ctx) {
     return node;
   }
   function avatarFields(bot) {
+    const background = avatarBackground(bot?.avatarBackground);
+    const gradients = avatarBackgrounds.map(({id, name}) =>
+      '<button type="button" class="avatar-color-preset" data-avatar-color="' + id + '" aria-pressed="false" title="' +
+      html(name + ' · 渐变') + '"><i aria-hidden="true"></i><span>' + html(name) + '</span></button>').join('');
+    const colors = avatarBackgroundPresets.map(({name, color}) =>
+      '<button type="button" class="avatar-color-preset" data-avatar-color="' + color + '" aria-pressed="false" title="' +
+      html(name + ' · ' + color.toUpperCase()) + '"><i aria-hidden="true"></i><span>' + html(name) + '</span></button>').join('');
     const presets = avatarPresets.map(({name, path}) =>
       '<button type="button" class="avatar-preset" aria-pressed="false"><img src="./' + path +
       '" alt="" width="48" height="48" loading="lazy"><span>' + html(name) + '</span></button>').join('');
@@ -101,43 +109,63 @@ export function createForms(ctx) {
       (bot?.avatarUrl ? '更换图片' : '选择图片') + '</button><button type="button" class="compact" data-avatar-remove' +
       (bot?.avatarUrl ? '' : ' hidden') + '>移除头像</button></div>' +
       '<input type="file" name="avatarFile" accept="image/jpeg,image/png,image/webp" hidden>' +
-      '<small>JPG、PNG 或 WebP，最大 3 MB</small></div></div>' +
-      '<details><summary>小怪兽预设头像</summary><div class="avatar-presets">' + presets +
-      '</div></details><fieldset><legend>头像背景</legend><div class="avatar-backgrounds">' +
-      [{id:'',name:'默认'}, ...avatarBackgrounds].map(({id,name}) =>
-        '<button type="button" class="compact" data-background="' + id + '"><i aria-hidden="true"></i>' + name + '</button>').join('') +
-      '</div><label>自定义颜色 <input type="color" name="customColor" value="#a4ecde"></label>' +
-      '<input type="hidden" name="avatarBackground"></fieldset><p class="error" data-avatar-error role="alert"></p></fieldset>';
+      '<small>JPG、PNG 或 WebP，最大 3 MB</small>' +
+      (!bot ? '<small>未设置头像时，保存后会自动分配一个预设头像。</small>' : '') + '</div></div>' +
+      '<details><summary>角色预设头像</summary><div class="avatar-presets">' + presets +
+      '</div></details><div class="avatar-background-picker" role="group" aria-labelledby="avatar-background-label" aria-describedby="avatar-background-help">' +
+      '<strong id="avatar-background-label">头像背景色</strong><small id="avatar-background-help">选择渐变或常见平台配色，也可以按喜好自由搭配。</small>' +
+      '<div class="avatar-color-presets">' + gradients + colors + '</div><div class="avatar-color-custom">' +
+      '<button type="button" class="compact" data-avatar-color="" aria-pressed="false">默认背景</button>' +
+      '<label class="avatar-color-picker"><input type="color" name="avatarColorPicker" value="' + (background.startsWith('#') ? background : '#07c160') + '"><span>自定义</span></label>' +
+      '<label class="avatar-color-hex"><span class="visually-hidden">背景色 HEX 色值</span>' +
+      input('avatarBackgroundHex',background.startsWith('#') ? background : '','pattern="#[0-9A-Fa-f]{6}" maxlength="7" placeholder="#RRGGBB" autocomplete="off" spellcheck="false" title="输入 # 加六位十六进制色值，清空恢复默认背景"') + '</label></div>' +
+      input('avatarBackground',background,'type="hidden"') +
+      '<small data-avatar-color-status role="status"></small><small>图片自带背景时，所选颜色会显示在头像外圈。</small></div>' +
+      '<p class="error" data-avatar-error role="alert"></p></fieldset>';
   }
   function prepareAvatar(node, onChange, initialBackground) {
     const fields = node.querySelector('.bot-avatar-fields');
     const preview = fields.querySelector('img');
-    const swatches = fields.querySelectorAll('button[data-background]');
-    const custom = node.elements.customColor;
-    function setBackground(value) {
-      node.elements.avatarBackground.value = value;
-      preview.parentElement.style.background = avatarBackgroundStyle(value);
-      if (value.startsWith('#')) custom.value = value;
-      for (const swatch of swatches) swatch.setAttribute('aria-pressed', String(swatch.dataset.background === value));
-    }
-    for (const swatch of swatches) {
-      swatch.querySelector('i').style.background = avatarBackgroundStyle(swatch.dataset.background) || 'var(--wash)';
-      swatch.addEventListener('click', () => setBackground(swatch.dataset.background));
-    }
-    custom.addEventListener('input', () => setBackground(custom.value));
-    custom.addEventListener('click', () => setBackground(custom.value));
-    setBackground(initialBackground);
     const choose = fields.querySelector('[data-avatar-choose]');
     const remove = fields.querySelector('[data-avatar-remove]');
     const error = fields.querySelector('[data-avatar-error]');
     const picker = node.elements.avatarFile;
     const submit = node.querySelector('button[type="submit"]');
+    const backgroundInput = node.elements.avatarBackground;
+    const colorInput = node.elements.avatarBackgroundHex;
+    const colorPicker = node.elements.avatarColorPicker;
+    const colorButtons = fields.querySelectorAll('[data-avatar-color]');
+    for (const button of colorButtons) {
+      if (button.dataset.avatarColor) button.querySelector('i').style.background = avatarBackgroundStyle(button.dataset.avatarColor);
+    }
+    const updateBackground = value => {
+      const color = avatarBackground(value);
+      const gradient = avatarBackgrounds.find(preset => preset.id === color);
+      backgroundInput.value = color;
+      colorInput.value = color.startsWith('#') ? color : '';
+      colorPicker.value = color.startsWith('#') ? color : gradient?.colors[0] || '#07c160';
+      setAvatarBackground(preview.parentElement, color);
+      for (const button of colorButtons) button.setAttribute('aria-pressed', String(button.dataset.avatarColor === color));
+      const preset = avatarBackgroundPresets.find(preset => preset.color === color);
+      fields.querySelector('[data-avatar-color-status]').textContent = color ?
+        (gradient ? gradient.name + ' · 渐变' : (preset?.name || '自定义颜色') + ' · ' + color.toUpperCase()) : '使用默认背景';
+    };
+    fields.querySelector('.avatar-background-picker').addEventListener('click', event => {
+      const button = event.target.closest('[data-avatar-color]');
+      if (button && !fields.disabled) updateBackground(button.dataset.avatarColor);
+    });
+    colorPicker.addEventListener('input', () => updateBackground(colorPicker.value));
+    colorInput.addEventListener('input', () => {
+      if (!colorInput.value || avatarBackground(colorInput.value)) updateBackground(colorInput.value);
+    });
+    updateBackground(initialBackground);
     const change = (value, selected = null) => {
       for (const button of fields.querySelectorAll('.avatar-preset')) {
         button.setAttribute('aria-pressed', String(button === selected));
       }
       preview.removeAttribute('data-loaded');
       if (value) preview.src = value;
+      else if (preview.dataset.fallback) preview.src = preview.dataset.fallback;
       else preview.removeAttribute('src');
       choose.textContent = value ? '更换图片' : '选择图片';
       remove.hidden = !value;
@@ -205,12 +233,12 @@ export function createForms(ctx) {
     const initialEngine = engineOf(draft);
     const selected = new Set(draft.skills || []);
     let avatar;
-    const node = form(bot ? '编辑 Bot' : '新建 Bot',
+    const node = form(bot ? '编辑伙伴' : '添加伙伴',
       field('名称',input('name',draft.name,'required maxlength="100" autofocus placeholder="例如，编剧"')) +
       avatarFields(bot) +
       field('执行引擎','<select name="engine"' + (bot ? ' disabled' : '') + '>' +
         option('codex','Codex') + option('antigravity','Antigravity') + '</select>') +
-      field('工作说明',text('instructions',draft.instructions,'rows="4" required maxlength="24000" placeholder="这个 Bot 负责什么？交付什么结果？"')) +
+      field('工作说明',text('instructions',draft.instructions,'rows="4" required maxlength="24000" placeholder="这位伙伴负责什么？交付什么结果？"')) +
       '<p class="sub" data-agy-settings hidden>模型在会话内选择，技能沿用本机 Antigravity 配置。请先在运行 Pip 的电脑上安装并登录 Antigravity CLI。</p>' +
       '<div class="form" data-codex-settings>' +
       field('模型',input('model',draft.model,'list="model-options" maxlength="200" placeholder="使用默认模型"') +
@@ -221,7 +249,7 @@ export function createForms(ctx) {
         '<small data-catalog-note></small><details><summary>手动添加技能</summary>' +
         '<div class="actions">' + field('技能名称',input('skill-name','','maxlength="200"')) +
         '<button type="button" data-skill-add>添加</button></div></details></fieldset></div>',
-      buttons('保存 Bot',bot ? action('删除 Bot','bot-delete',bot.id,'danger') : ''),
+      buttons('保存伙伴',bot ? action('删除伙伴','bot-delete',bot.id,'danger') : ''),
       async values => {
         const engine = node.elements.engine.value;
         const codex = engine === 'codex';
@@ -230,8 +258,8 @@ export function createForms(ctx) {
           const saved = await api(bot ? idPath('bots',bot.id) : wb + '/bots',bot ? 'PATCH':'POST',
             {name:values.get('name').trim(),instructions:values.get('instructions').trim(),engine,
               model:codex ? values.get('model').trim() : '',skills:codex ? [...selected] : [],avatar,
-              avatarBackground:values.get('avatarBackground')});
-          return () => { location.hash = 'bot/' + encodeURIComponent(saved.id); toast('Bot 已保存'); };
+              avatarBackground:values.get('avatarBackground') || null});
+          return () => { location.hash = 'bot/' + encodeURIComponent(saved.id); toast('伙伴已保存'); };
         } finally {
           avatarEditor.disabled = false;
         }
@@ -417,13 +445,13 @@ export function createForms(ctx) {
     const endpoint = 'api/local-settings/antigravity-sidecar';
     let online = false;
     let attempted = false;
-    const instructions = bot.instructions?.trim() ? 'Pip Bot：' + bot.name + '\n\n' + bot.instructions.trim() + '\n\n' : '';
+    const instructions = bot.instructions?.trim() ? 'Pip 伙伴：' + bot.name + '\n\n' + bot.instructions.trim() + '\n\n' : '';
     const node = form('在 Antigravity 桌面新建会话',
       '<p class="sub">首条消息将发到 Sidecar 绑定的 Antigravity 项目。请在 Antigravity 桌面查看和续聊。</p>' +
       field('首条消息',text('prompt','','rows="5" maxlength="8000" required autofocus')) +
       '<p class="sub" data-sidecar-status role="status"></p>' +
       '<div class="actions"><button type="button" data-sidecar-check>检查连接</button>' +
-      (instructions ? '<button type="button" data-sidecar-instructions>插入 Bot 工作说明</button>' : '') + '</div>',
+      (instructions ? '<button type="button" data-sidecar-instructions>插入伙伴工作说明</button>' : '') + '</div>',
       buttons('提交到 Antigravity'),async values => {
         if (!online || attempted) throw new Error('请先检查 Antigravity Sidecar 连接。');
         const prompt = values.get('prompt').trim();
@@ -491,13 +519,13 @@ export function createForms(ctx) {
     if (!task && !state.data.bots.length) return openBot();
     const initialBot = byId('bots',task?.botId || botId) ?? state.data.bots[0];
     const engine = engineOf(initialBot);
-    const selectBot = field('执行 Bot','<select name="botId" required ' + (task?'disabled':'') + '>' +
+    const selectBot = field('执行伙伴','<select name="botId" required ' + (task?'disabled':'') + '>' +
       state.data.bots.map(b => option(b.id,b.name + ' · ' + engineLabel(b))).join('') + '</select>');
     const when = task?.schedule || {kind:'now'};
     const node = form(task ? '编辑工作安排':'安排工作',selectBot +
       field('工作名称',input('title',task?.title,'required autofocus maxlength="200" placeholder="例如，第 6 集分场稿"')) +
       field('任务要求',text('prompt',task?.prompt,'required rows="4" maxlength="32000" placeholder="交代要完成的工作和交付方式…"'),
-        '需要下载的产出，请让 Bot 在回复中附上文件链接。') +
+        '需要下载的产出，请让伙伴在回复中附上文件链接。') +
       (task ? definition([['项目', projectLabel(task)],['工作目录',task.cwd || '默认工作目录']]) : projectFields()) +
       field('执行时间','<select name="kind">' + option('now','立即执行') + option('once','指定时间') + option('daily','每天') + '</select>') +
       '<div data-once>' + field('开始时间',input('at',when.kind === 'once' ? localInput(when.at) : '','type="datetime-local"'),
@@ -547,7 +575,7 @@ export function createForms(ctx) {
     const history = state.data.runs.filter(r => r.taskId === id).sort((a,b) => b.createdAt.localeCompare(a.createdAt));
     const enabled = task.enabled;
     const scheduleControls = task.schedule.kind === 'daily' || (task.schedule.kind === 'once' && new Date(task.schedule.at) > Date.now());
-    const info = [['执行 Bot',botName(task.botId)],['项目',projectLabel(task)],['计划',scheduleLabel(task)]];
+    const info = [['执行伙伴',botName(task.botId)],['项目',projectLabel(task)],['计划',scheduleLabel(task)]];
     if (task.nextAt) info.push(['下次执行',dateTime(task.nextAt)]);
     const controls = taskRunControl(task,'立即运行','primary') + action('编辑','task-edit',id) +
       (scheduleControls ? action(enabled ? '暂停计划':'启用计划','task-toggle',id) : '') + action('删除','task-delete',id,'danger');
@@ -562,7 +590,7 @@ export function createForms(ctx) {
   function runDetail(run) {
     const {id} = run;
     const task = byId('tasks',run.taskId);
-    const info = [['执行 Bot',botName(run.botId)],['项目',projectLabel(run)],['创建时间',dateTime(run.createdAt)]];
+    const info = [['执行伙伴',botName(run.botId)],['项目',projectLabel(run)],['创建时间',dateTime(run.createdAt)]];
     if (run.finishedAt) info.push(['完成时间',dateTime(run.finishedAt)]);
     const links = (run.threadId ? '<a class="button primary" href="' + html(chat(run.threadId,id)) + '">打开原会话</a>' : '') +
       (task ? '<a class="button" href="#tasks/' + encodeURIComponent(task.id) + '">查看工作安排</a>' : '') +
@@ -620,8 +648,8 @@ export function createForms(ctx) {
     }
     const task = byId('tasks',id);
     if (name === 'task-edit' && task) return openTask(task);
-    if (name === 'bot-delete') return confirm('删除 Bot','确定删除“' + botName(id) + '”及其工作安排吗？','删除 Bot',async () => {
-      await api(idPath('bots',id),'DELETE'); location.hash = 'team'; toast('Bot 已删除');
+    if (name === 'bot-delete') return confirm('删除伙伴','确定删除“' + botName(id) + '”及其工作安排吗？','删除伙伴',async () => {
+      await api(idPath('bots',id),'DELETE'); location.hash = 'team'; toast('伙伴已删除');
     });
     if (name === 'task-delete' && task) return confirm('删除工作安排','删除“' + task.title + '”后将停止后续排期。','删除安排',
       async () => { await api(idPath('tasks',id),'DELETE'); if (location.hash === '#tasks/' + encodeURIComponent(id)) location.hash = 'tasks'; toast('工作安排已删除'); });
