@@ -503,7 +503,7 @@ async function handle(req, res) {
     if (url.searchParams.get('stream') === '1') delete result.run;
     else if (result.run) result.run = visibleRun(result.run, session.desktop && req.headers['x-pip-local-desktop'] === '1');
     const bot = workbench.botForThread(id);
-    if (bot) result.bot = { id: bot.id, name: bot.name, model: bot.model, engine, avatarUrl: bot.avatarUrl };
+    if (bot) result.bot = { id: bot.id, name: bot.name, model: bot.model, engine, avatarUrl: bot.avatarUrl, avatarBackground: bot.avatarBackground };
     return json(res, 200, result);
   }
   if (!action || action === 'models' || req.method !== 'POST') throw new HttpError(405, '此请求方式不可用。');

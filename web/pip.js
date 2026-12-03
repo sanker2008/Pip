@@ -1,4 +1,5 @@
 import { createForms } from './pip-forms.js';
+import { avatarBackgroundStyle } from './avatar-presets.js';
 import { createSettings } from './pip-settings.js';
 import { icon, setWorkspacePage, workspaceNav } from './workspace.js';
 
@@ -108,11 +109,15 @@ function action(label, name, id, css='') {
   return '<button type="button" data-action="' + html(name) + '" data-id="' + html(id) +
     '" class="' + html(css) + '">' + (add ? icon('plus') : '') + html(add ? label.slice(2) : label) + '</button>';
 }
+customElements.define('bot-avatar', class extends HTMLElement {
+  connectedCallback() { this.style.background = avatarBackgroundStyle(this.dataset.background); }
+});
+
 function botAvatar(bot, lazy = false) {
   const url = bot?.avatarUrl;
   const src = typeof url === 'string' && /^\/api\/images\/[a-f0-9]{64}\.webp$/.test(url) ? ' src=".' + url + '"' : '';
-  return '<span class="bot-avatar" aria-hidden="true">' + icon('robot') + '<img alt="" decoding="async"' +
-    (lazy ? ' loading="lazy"' : '') + src + '></span>';
+  return '<bot-avatar class="bot-avatar" aria-hidden="true" data-background="' + html(bot?.avatarBackground ?? '') + '">' + icon('robot') + '<img alt="" decoding="async"' +
+    (lazy ? ' loading="lazy"' : '') + src + '></bot-avatar>';
 }
 document.addEventListener('load', event => {
   const image = event.target;

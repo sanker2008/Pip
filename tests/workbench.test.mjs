@@ -78,6 +78,9 @@ test('Bot avatars are normalized, survive ordinary edits and restart, and can be
   assert.equal(bot.avatarUrl, undefined);
   const path = '/bots/' + bot.id;
   await api('PATCH', path, { avatar });
+  assert.equal((await api('PATCH', path, { avatarBackground: 'tide' })).avatarUrl, added.avatarUrl);
+  assert.equal((await api('PATCH', path, { avatarBackground: '#126abc' })).avatarUrl, added.avatarUrl);
+  await assert.rejects(api('PATCH', path, { avatarBackground: 'invalid' }), { status: 400 });
   const { threadId } = await api('POST', '/bindings', { botId: bot.id });
   assert.equal(work.botForThread(threadId).avatarUrl, added.avatarUrl);
   assert.equal((await api('PATCH', path, { name: 'Writer' })).avatarUrl, added.avatarUrl);
@@ -85,6 +88,7 @@ test('Bot avatars are normalized, survive ordinary edits and restart, and can be
   await assert.rejects(api('PATCH', path, { name: 'Invalid', avatar: badImage }), { status: 400 });
   const reopened = new Workbench(options);
   assert.equal(reopened.botForThread(threadId).name, 'Writer');
+  assert.equal(reopened.botForThread(threadId).avatarBackground, '#126abc');
   assert.equal(reopened.botForThread(threadId).avatarUrl, added.avatarUrl);
 
   const patched = await reopened.request('PATCH', '/api/workbench' + path, { avatar: await png('#cc5500') });

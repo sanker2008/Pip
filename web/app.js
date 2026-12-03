@@ -1,4 +1,5 @@
 import { messageMarkdown } from './message-markdown.mjs';
+import { avatarBackgroundStyle } from './avatar-presets.js';
 import { workspaceNav } from './workspace.js';
 
 const $ = (id) => document.getElementById(id);
@@ -373,8 +374,10 @@ function updateChatContext() {
   $('chat-context').hidden = !run && !bot;
   botName.hidden = !bot;
   const avatarPath = /^\/api\/images\/[a-f0-9]{64}\.webp$/.test(bot?.avatarUrl) ? bot.avatarUrl : '';
-  if (bot && (botName.title !== bot.name || botName.dataset.avatar !== avatarPath)) {
+  const background = bot?.avatarBackground || '';
+  if (bot && (botName.title !== bot.name || botName.dataset.avatar !== avatarPath || botName.dataset.background !== background)) {
     const avatar = element('span', 'chat-bot-avatar');
+    avatar.style.background = avatarBackgroundStyle(background);
     avatar.setAttribute('aria-hidden', 'true');
     const fallback = icon('robot');
     avatar.append(fallback);
@@ -392,6 +395,7 @@ function updateChatContext() {
     botName.replaceChildren(avatar, element('span', 'chat-bot-label', 'Bot · ' + bot.name));
     botName.title = bot.name;
     botName.dataset.avatar = avatarPath;
+    botName.dataset.background = background;
   }
   returnRun.hidden = !run;
   if (run) returnRun.href = './#runs/' + encodeURIComponent(run);

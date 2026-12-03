@@ -9,3 +9,18 @@ export const avatarPresets = names.map((name, index) => ({
   name,
   path: 'avatars/monster-' + String(index + 1).padStart(2, '0') + '.png',
 }));
+
+export const avatarBackgrounds = [
+  {id:'tide', name:'海盐薄荷', colors:['#a4ecde','#8db8f2']},
+  {id:'iris', name:'鸢尾紫', colors:['#c5dafe','#ad96ed']},
+  {id:'peach', name:'蜜桃粉', colors:['#ffd1ac','#e5a0db']},
+  {id:'sky', name:'晴空蓝', colors:['#a5eaff','#829cec']},
+  {id:'meadow', name:'青草绿', colors:['#dcf3b6','#83d8be']},
+  {id:'berry', name:'莓果红', colors:['#ffa8ba','#ca99ed']},
+];
+
+export function avatarBackgroundStyle(value) {
+  if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) return value;
+  const preset = avatarBackgrounds.find(item => item.id === value);
+  return preset ? 'linear-gradient(135deg,' + preset.colors.join(',') + ')' : '';
+}

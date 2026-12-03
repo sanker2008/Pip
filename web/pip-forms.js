@@ -1,4 +1,4 @@
-import { avatarPresets } from './avatar-presets.js';
+import { avatarPresets, avatarBackgrounds, avatarBackgroundStyle } from './avatar-presets.js';
 
 export function createForms(ctx) {
   const {state, html, api, wb, idPath, chat, byId, botName, projectLabel, scheduleLabel,
@@ -103,11 +103,30 @@ export function createForms(ctx) {
       '<input type="file" name="avatarFile" accept="image/jpeg,image/png,image/webp" hidden>' +
       '<small>JPG、PNG 或 WebP，最大 3 MB</small></div></div>' +
       '<details><summary>小怪兽预设头像</summary><div class="avatar-presets">' + presets +
-      '</div></details><p class="error" data-avatar-error role="alert"></p></fieldset>';
+      '</div></details><fieldset><legend>头像背景</legend><div class="avatar-backgrounds">' +
+      [{id:'',name:'默认'}, ...avatarBackgrounds].map(({id,name}) =>
+        '<button type="button" class="compact" data-background="' + id + '"><i aria-hidden="true"></i>' + name + '</button>').join('') +
+      '</div><label>自定义颜色 <input type="color" name="customColor" value="#a4ecde"></label>' +
+      '<input type="hidden" name="avatarBackground"></fieldset><p class="error" data-avatar-error role="alert"></p></fieldset>';
   }
-  function prepareAvatar(node, onChange) {
+  function prepareAvatar(node, onChange, initialBackground) {
     const fields = node.querySelector('.bot-avatar-fields');
     const preview = fields.querySelector('img');
+    const swatches = fields.querySelectorAll('button[data-background]');
+    const custom = node.elements.customColor;
+    function setBackground(value) {
+      node.elements.avatarBackground.value = value;
+      preview.parentElement.style.background = avatarBackgroundStyle(value);
+      if (value.startsWith('#')) custom.value = value;
+      for (const swatch of swatches) swatch.setAttribute('aria-pressed', String(swatch.dataset.background === value));
+    }
+    for (const swatch of swatches) {
+      swatch.querySelector('i').style.background = avatarBackgroundStyle(swatch.dataset.background) || 'var(--wash)';
+      swatch.addEventListener('click', () => setBackground(swatch.dataset.background));
+    }
+    custom.addEventListener('input', () => setBackground(custom.value));
+    custom.addEventListener('click', () => setBackground(custom.value));
+    setBackground(initialBackground);
     const choose = fields.querySelector('[data-avatar-choose]');
     const remove = fields.querySelector('[data-avatar-remove]');
     const error = fields.querySelector('[data-avatar-error]');
@@ -210,13 +229,15 @@ export function createForms(ctx) {
         try {
           const saved = await api(bot ? idPath('bots',bot.id) : wb + '/bots',bot ? 'PATCH':'POST',
             {name:values.get('name').trim(),instructions:values.get('instructions').trim(),engine,
-              model:codex ? values.get('model').trim() : '',skills:codex ? [...selected] : [],avatar});
+              model:codex ? values.get('model').trim() : '',skills:codex ? [...selected] : [],avatar,
+              avatarBackground:values.get('avatarBackground')});
           return () => { location.hash = 'bot/' + encodeURIComponent(saved.id); toast('Bot 已保存'); };
         } finally {
           avatarEditor.disabled = false;
         }
       });
-    const avatarEditor = prepareAvatar(node,value => { avatar = value; });
+    const initialBackground = bot ? bot.avatarBackground || '' : avatarBackgrounds[Math.floor(Math.random() * avatarBackgrounds.length)].id;
+    const avatarEditor = prepareAvatar(node,value => { avatar = value; }, initialBackground);
     node.elements.engine.value = initialEngine;
     const filter = node.elements['skill-filter'];
     const manual = node.elements['skill-name'];
