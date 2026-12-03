@@ -111,6 +111,39 @@ export function createSettings({ $, api, html, dateTime, refreshName }) {
     }
   }
 
+  let tailRevision = 0;
+  let tailTimer;
+  async function loadTail(signal, action = '') {
+    const revision = ++tailRevision;
+    const toggle = $('tail-toggle');
+    clearTimeout(tailTimer);
+    toggle.setAttribute('aria-disabled', 'true');
+    try {
+      const state = await request('/tailscale' + action, action ? {} : undefined, signal);
+      if (signal.aborted || revision !== tailRevision) return;
+      toggle.setAttribute('aria-pressed', String(state.enabled));
+      $('tail-pairing').hidden = !state.url;
+      $('tail-url').value = state.url;
+      $('tail-pin').value = $('lan-pin').value;
+      if (state.image) $('tail-qr').src = state.image;
+      else $('tail-qr').removeAttribute('src');
+      feedback('tail-status', state.message || (state.enabled ? '已开启，手机扫码后输入配对码。' : '已关闭'));
+      if (state.enabled) tailTimer = setTimeout(() => {
+        if (!signal.aborted) void loadTail(signal);
+      }, 15000);
+    } catch (error) {
+      if (!signal.aborted) feedback('tail-status', error.message, true);
+    } finally {
+      if (revision === tailRevision) toggle.removeAttribute('aria-disabled');
+    }
+  }
+  $('tail-toggle').onclick = () => {
+    const toggle = $('tail-toggle');
+    if (!toggle.hasAttribute('aria-disabled')) {
+      void loadTail(scope.signal, toggle.getAttribute('aria-pressed') === 'true' ? '/disable' : '/enable');
+    }
+  };
+
   async function loadConnection(signal) {
     $('connection-loading').hidden = false;
     $('connection-content').hidden = true;
@@ -131,6 +164,7 @@ export function createSettings({ $, api, html, dateTime, refreshName }) {
       else $('lan-qr').removeAttribute('src');
       $('lan-url').value = url;
       $('lan-pin').value = pin;
+      void loadTail(signal);
       $('connection-name').value = computerName;
       $('connection-relay').value = relay;
       $('connection-codex').value = codexExe;
@@ -197,6 +231,7 @@ export function createSettings({ $, api, html, dateTime, refreshName }) {
     try {
       const { pin } = await request('/refresh-pin', {}, signal);
       $('lan-pin').value = pin;
+      $('tail-pin').value = pin;
       feedback('lan-feedback', '已刷新。新设备请使用此配对码。');
     } catch (error) { if (!signal.aborted) feedback('lan-feedback', error.message, true); }
     finally { button.disabled = false; }

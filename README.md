@@ -22,6 +22,12 @@ npm start -- --workspace "/path/to/your/project"
 
 打开终端显示的地址，输入本机的 8 位配对码。默认监听 `127.0.0.1:8765`。同一局域网的手机可以在桌面连接设置中点击「开启局域网配对」后扫码配对；终端启动时也可传入 `--host <本机局域网 IPv4>`。
 
+## 用 Tailscale 跨网配对
+
+在电脑和手机上安装 Tailscale，连接到同一个 tailnet。在 Pip 桌面端打开「设置 → 连接 → Tailscale 配对」，点击「允许 Tailscale 访问」。手机扫描二维码或打开显示的地址，输入 8 位配对码即可访问。此方式无需配置公网中继。使用自定义 Tailscale 访问策略时，请允许手机访问页面显示的电脑地址和 TCP 端口。
+
+开关默认关闭，开启后会记住选择。电脑的 Tailscale 暂时离线时，Pip 会等待网络恢复。局域网、中继和 Tailscale 可以同时使用，关闭 Tailscale 入口只会断开通过该入口建立的连接。
+
 ## 分派工作
 
 1. 在「Bot 团队」创建角色，选择 Codex 或 Antigravity 并填写工作说明。Codex Bot 的模型和技能来自本机 Codex；Antigravity Bot 使用本机 Antigravity 技能，会话提供可选模型。

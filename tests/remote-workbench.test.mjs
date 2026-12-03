@@ -62,7 +62,7 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   await writeFile(join(dir,'settings.json'), JSON.stringify({ relayOrigin:origin }));
   children.push(spawn(process.execPath,['relay/server.mjs'],{ stdio:'ignore', env:{ ...env,
     PORT:String(relayPort), CLINK_PUBLIC_ORIGIN:origin, CLINK_COOKIE_KEY:randomBytes(32).toString('hex') } }));
-  children.push(spawn(process.execPath,['server.mjs','--workspace',dir,'--port',String(webPort),'--codex',join(dir,'offline-codex')],{env,stdio:'ignore'}));
+  children.push(spawn(process.execPath,['--import','./tests/fixtures/tail-network.mjs','server.mjs','--workspace',dir,'--port',String(webPort),'--codex',join(dir,'offline-codex')],{env,stdio:'ignore'}));
   const manager = new URL((await waitFor(async () => JSON.parse(await readFile(join(dir,'manager-' + webPort + '.json'))))).url);
   const manage = async path => {
     const res = await fetch(new URL(path,manager),{method:path==='/status'?'GET':'POST',headers:{
@@ -91,6 +91,18 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   const approved = await manage('/approve/' + claim.data.code);
   const paired = await remote('pair/complete','POST'); assert.equal(paired.status,200);
   cookie = paired.cookies[0].split(';')[0];
+  const desktopToken = execFileSync(process.execPath, ['desktop/session.mjs', String(webPort)], { env, encoding: 'utf8' }).trim();
+  async function toggleTail(action) {
+    const response = await fetch(base + '/api/local-settings/tailscale/' + action, {
+      method: 'POST', headers: { origin: base, cookie: 'codex_lan=' + desktopToken },
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  assert.equal((await toggleTail('enable')).url, 'http://100.64.1.2:' + webPort + '/');
+  assert.equal((await remote('api/workbench')).status, 200);
+  assert.equal((await toggleTail('disable')).enabled, false);
+  assert.equal((await remote('api/workbench')).status, 200);
   const png = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#2d6ddd' } }).png().toBuffer();
   const avatar = 'data:image/png;base64,' + png.toString('base64');
   const created = await remote('api/workbench/bots','POST',{name:'编辑',avatar,avatarBackground:'#A1B2C3'}); assert.equal(created.status,200);

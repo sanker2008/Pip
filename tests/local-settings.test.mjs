@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -20,7 +21,7 @@ test('Pip applies saved local connection settings without replacing the shared b
   await writeFile(settings, JSON.stringify({ relayDisabled: true, additional: 'preserved' }));
   const env = { ...process.env, PIP_RUNTIME_DIR: directory, PIP_PORT: String(port) };
   const base = 'http://127.0.0.1:' + port;
-  const backend = spawn(process.execPath, ['server.mjs', '--host', '127.0.0.1', '--port', String(port),
+  const backend = spawn(process.execPath, ['--import', './tests/fixtures/tail-network.mjs', 'server.mjs', '--host', '127.0.0.1', '--port', String(port),
     '--workspace', directory, '--codex', join(directory, 'no-codex')], { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   let logs = '';
   backend.stderr.setEncoding('utf8').on('data', chunk => { logs += chunk; });
@@ -105,6 +106,37 @@ test('Pip applies saved local connection settings without replacing the shared b
     assert.notEqual(after.gatewayPid, before.gatewayPid);
     assert.equal((await request('', undefined, paired)).status, 403);
     assert.equal((await fetch(base + '/pip-settings.js')).status, 200);
+
+    // Relay is configured, and toggling the additional listener must keep its gateway alive.
+    assert.equal((await request('/tailscale/enable', {}, paired)).status, 403);
+    assert.equal((await request('/tailscale/enable', {}, desktop, 'https://example.invalid')).status, 403);
+    const tail = await (await request('/tailscale/enable', {})).json();
+    const tailHost = '100.64.1.2:' + port;
+    assert.equal(tail.url, 'http://' + tailHost + '/');
+    assert.match(tail.image, /^data:image\//);
+    const visit = (path, options = {}) => new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: '127.0.0.2', port, path, method: options.method,
+        headers: { host: tailHost, 'content-type': 'application/json', origin: 'http://' + tailHost, ...options.headers } }, res => {
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode, cookie: res.headers['set-cookie']?.[0] }));
+      });
+      req.on('error', reject);
+      req.end(options.body);
+    });
+    assert.equal((await visit('/')).status, 200);
+    assert.equal((await visit('/api/workbench')).status, 401);
+    assert.equal((await visit('/api/pair', { method: 'POST', headers: { origin: base } })).status, 403);
+    const tailPair = await visit('/api/pair', { method: 'POST', body: JSON.stringify({ pin: state.pin }) });
+    assert.equal(tailPair.status, 200);
+    const tailCookie = tailPair.cookie.split(';')[0];
+    assert.equal((await visit('/api/workbench', { headers: { cookie: tailCookie } })).status, 200);
+    assert.equal((await visit('/api/local-settings', { headers: { cookie: desktop } })).status, 403);
+    assert.equal((await visit('/api/local-settings/tailscale/disable', { method: 'POST', headers: { cookie: desktop } })).status, 403);
+    assert.equal((await (await request('/tailscale/disable', {})).json()).enabled, false);
+    await assert.rejects(visit('/'));
+    const unchanged = JSON.parse(await readFile(join(directory, 'web-' + port + '.json'), 'utf8'));
+    assert.equal(unchanged.gatewayPid, after.gatewayPid);
+    assert.equal((await (await request('/devices')).json()).configured, true);
 
     const lan = await preferredLanAddress().catch(error => {
       if (error.status !== 409) throw error;

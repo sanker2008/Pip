@@ -98,6 +98,18 @@
                 </div>
               </div>
             </section>
+            <section class="settings-section" aria-labelledby="tail-title">
+              <header><h2 id="tail-title">Tailscale 配对</h2><p>手机和电脑连接同一 Tailscale 网络后，即可跨网访问 Pip。</p></header>
+              <button id="tail-toggle" type="button" aria-pressed="false">允许 Tailscale 访问</button>
+              <p id="tail-status" role="status"></p>
+              <div id="tail-pairing" class="lan-pairing" hidden>
+                <img id="tail-qr" class="settings-qr" alt="Tailscale 配对二维码" width="116" height="116">
+                <div class="lan-credentials">
+                  <label class="field"><span>访问地址</span><input id="tail-url" readonly></label>
+                  <label class="field"><span>配对码</span><input id="tail-pin" class="pair-code" readonly></label>
+                </div>
+              </div>
+            </section>
             <form id="connection-form" class="settings-section" autocomplete="off">
               <header><h2>服务配置</h2></header>
               <fieldset class="connection-fields" id="connection-fields">
