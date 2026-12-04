@@ -227,3 +227,30 @@
   .cave-station:nth-child(2n) .cave-character img { animation-delay:-1.5s; }
   @keyframes cave-working { 0%,100% { transform:translateY(0) rotate(0); } 50% { transform:translateY(-3px) rotate(-1.2deg); } }
 }
+
+#talent-market {
+  margin-top:18px; border:1px solid var(--edge); border-radius:16px; overflow:hidden;
+  background:var(--cave-quiet); color:var(--ink);
+}
+.market-header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); }
+.market-header h2 { font-size:18px; margin:0; }
+.market-header p { margin:3px 0 0; font-size:12px; color:var(--muted); }
+.market-header strong { color:var(--accent); font-size:12px; white-space:nowrap; }
+.market-floor {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); align-content:start; justify-items:center;
+  gap:26px 12px; padding:24px 16px; max-height:clamp(230px,40vh,400px); overflow:auto; scrollbar-gutter:stable;
+  background:radial-gradient(ellipse at 25% 10%,#89a66727,transparent 55%),radial-gradient(ellipse at 80% 80%,#c8a76c30,transparent 65%);
+}
+button.market-monster { display:grid; justify-items:center; align-content:start; gap:2px; padding:0; border:0; border-radius:10px;
+  color:var(--ink); background:transparent; box-shadow:none; translate:var(--x,0) var(--y,0); }
+.market-monster span,.station-bubble { font-size:11px; font-weight:650; line-height:1.6; border-radius:12px; background:var(--surface);
+  border:1px solid var(--edge); padding:1px 8px; box-shadow:0 2px 4px #34271818; }
+.market-monster img { display:block; object-fit:contain; filter:drop-shadow(0 4px 3px #3d382622); }
+button.market-monster:is(:hover,:focus-visible) span { background:var(--accent); color:var(--on-accent); }
+.scatter-1 { --x:-8px; --y:12px; } .scatter-2 { --x:8px; --y:-12px; } .scatter-3 { --x:-5px; --y:-4px; }
+.scatter-4 { --x:4px; --y:10px; } .scatter-5 { --x:-8px; --y:2px; } .scatter-6 { --x:6px; --y:3px; } .scatter-7 { --y:-7px; }
+.station-bubble { position:absolute; z-index:2; top:-8px; right:6%; color:var(--accent); }
+@media(max-width:600px) {
+  .market-floor { grid-template-columns:repeat(auto-fill,minmax(78px,1fr)); gap:24px 8px; }
+  .market-monster img { width:62px; height:62px; }
+}

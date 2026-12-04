@@ -62,6 +62,38 @@ async function setup(t) {
   return { options, clock, threads, work, bot, api, task };
 }
 
+test('rooms isolate Bot threads, share peer replies, and queue follow-ups once across restart', async t => {
+  const { api, bot, work, threads, options } = await setup(t);
+  const artist = await api('POST','/bots',{name:'美术'});
+  const group = await api('POST','/rooms',{title:'制作组',botIds:[bot.id,artist.id]});
+  const direct = await api('POST','/rooms',{title:'单聊',botIds:[bot.id]});
+  const post = (room, text, clientId, botId) => api('POST','/rooms/' + room.id + '/messages',{text,clientId,botId});
+  await post(group,'分别提出建议','g1');
+  await post(group,'分别提出建议','g1');
+  await post(group,'继续','g2',artist.id);
+  await post(direct,'私聊内容','p1');
+  await work.tick();
+  assert.equal(threads.sends.length,3);
+  assert.equal(new Set(threads.sends.map(s => s.id)).size,3);
+  const complete = (send,text) => Object.assign(send.turn,{status:'completed',messages:[{role:'assistant',text}]});
+  for (const send of threads.sends) complete(send,send.prompt.includes('你是美术') ? '美术的意见' : '编剧的意见');
+  await work.tick();
+  await work.tick();
+  const summary = threads.sends.at(-1);
+  assert.match(summary.prompt,/美术的意见/);
+  assert.match(summary.prompt,/编剧的意见/);
+  assert.doesNotMatch(summary.prompt,/私聊内容/);
+  complete(summary,'汇总完毕');
+  await work.tick();
+  const restored = new Workbench(options);
+  await restored.tick();
+  const last = threads.sends.at(-1);
+  assert.match(last.prompt,/汇总完毕/);
+  assert.match(last.prompt,/你是美术/);
+  assert.equal(threads.sends.length,5);
+  assert.equal(restored.snapshot().rooms[0].messages.length,2);
+});
+
 test('Bot avatars are normalized, survive ordinary edits and restart, and can be replaced or removed', async t => {
   const { api, bot, work, options } = await setup(t);
   const png = async background => 'data:image/png;base64,' + (await sharp({ create: {
@@ -90,6 +122,13 @@ test('Bot avatars are normalized, survive ordinary edits and restart, and can be
   assert.equal(reopened.botForThread(threadId).name, 'Writer');
   assert.equal(reopened.botForThread(threadId).avatarBackground, '#126abc');
   assert.equal(reopened.botForThread(threadId).avatarUrl, added.avatarUrl);
+
+  const preset = 'avatars/monster-96.png';
+  const recruited = await api('POST', '/bots', { name: '方角犀', avatar: preset });
+  assert.equal(recruited.avatarPreset, preset);
+  assert.match(recruited.avatarUrl, /^\/api\/images\/[a-f0-9]{64}\.webp$/);
+  assert.equal(new Workbench(options).snapshot().bots.find(item => item.id === recruited.id).avatarPreset, preset);
+  assert.equal((await api('PATCH', '/bots/' + recruited.id, { avatar })).avatarPreset, null);
 
   const patched = await reopened.request('PATCH', '/api/workbench' + path, { avatar: await png('#cc5500') });
   assert.notEqual(patched.avatarUrl, added.avatarUrl);

@@ -123,7 +123,7 @@ export function createForms(ctx) {
       '<small data-avatar-color-status role="status"></small><small>图片自带背景时，所选颜色会显示在头像外圈。</small></div>' +
       '<p class="error" data-avatar-error role="alert"></p></fieldset>';
   }
-  function prepareAvatar(node, onChange, initialBackground) {
+  function prepareAvatar(node, onChange, initialBackground, preset) {
     const fields = node.querySelector('.bot-avatar-fields');
     const preview = fields.querySelector('img');
     const choose = fields.querySelector('[data-avatar-choose]');
@@ -164,7 +164,7 @@ export function createForms(ctx) {
         button.setAttribute('aria-pressed', String(button === selected));
       }
       preview.removeAttribute('data-loaded');
-      if (value) preview.src = value;
+      if (value) preview.src = selected ? './' + value : value;
       else if (preview.dataset.fallback) preview.src = preview.dataset.fallback;
       else preview.removeAttribute('src');
       choose.textContent = value ? '更换图片' : '选择图片';
@@ -172,25 +172,16 @@ export function createForms(ctx) {
       onChange(value);
     };
     choose.addEventListener('click',() => picker.click());
-    fields.querySelector('.avatar-presets').addEventListener('click', async event => {
+    if (preset) {
+      const button = fields.querySelectorAll('.avatar-preset')[avatarPresets.indexOf(preset)];
+      change(preset.path, button);
+    }
+    fields.querySelector('.avatar-presets').addEventListener('click', event => {
       const button = event.target.closest('.avatar-preset');
       if (!button || fields.disabled) return;
       error.textContent = '';
-      fields.disabled = submit.disabled = true;
-      try {
-        const image = button.querySelector('img');
-        await image.decode();
-        const canvas = document.createElement('canvas');
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        canvas.getContext('2d').drawImage(image, 0, 0);
-        change(canvas.toDataURL('image/png'), button);
-      } catch {
-        error.textContent = '预设头像读取失败，请重新选择。';
-      } finally {
-        fields.disabled = submit.disabled = false;
-        button.focus({preventScroll: true});
-      }
+      const index = Array.from(fields.querySelectorAll('.avatar-preset')).indexOf(button);
+      change(avatarPresets[index].path, button);
     });
     remove.addEventListener('click',() => {
       error.textContent = '';
@@ -228,12 +219,12 @@ export function createForms(ctx) {
     });
     return fields;
   }
-  function openBot(bot=null, template={}) {
+  function openBot(bot=null, template={}, recruited=null) {
     const draft = bot || template;
     const initialEngine = engineOf(draft);
     const selected = new Set(draft.skills || []);
     let avatar;
-    const node = form(bot ? '编辑伙伴' : '添加伙伴',
+    const node = form(bot ? '编辑伙伴' : recruited ? '招募小怪兽' : '添加伙伴',
       field('名称',input('name',draft.name,'required maxlength="100" autofocus placeholder="例如，编剧"')) +
       avatarFields(bot) +
       field('执行引擎','<select name="engine"' + (bot ? ' disabled' : '') + '>' +
@@ -249,7 +240,7 @@ export function createForms(ctx) {
         '<small data-catalog-note></small><details><summary>手动添加技能</summary>' +
         '<div class="actions">' + field('技能名称',input('skill-name','','maxlength="200"')) +
         '<button type="button" data-skill-add>添加</button></div></details></fieldset></div>',
-      buttons('保存伙伴',bot ? action('删除伙伴','bot-delete',bot.id,'danger') : ''),
+      buttons(recruited ? '入职并安排工位' : '保存伙伴',bot ? action('删除伙伴','bot-delete',bot.id,'danger') : ''),
       async values => {
         const engine = node.elements.engine.value;
         const codex = engine === 'codex';
@@ -259,13 +250,14 @@ export function createForms(ctx) {
             {name:values.get('name').trim(),instructions:values.get('instructions').trim(),engine,
               model:codex ? values.get('model').trim() : '',skills:codex ? [...selected] : [],avatar,
               avatarBackground:values.get('avatarBackground') || null});
+          if (recruited) return () => { ctx.showStation(saved.id); toast(saved.name + ' 已入职'); };
           return () => { location.hash = 'bot/' + encodeURIComponent(saved.id); toast('伙伴已保存'); };
         } finally {
           avatarEditor.disabled = false;
         }
       });
     const initialBackground = bot ? bot.avatarBackground || '' : avatarBackgrounds[Math.floor(Math.random() * avatarBackgrounds.length)].id;
-    const avatarEditor = prepareAvatar(node,value => { avatar = value; }, initialBackground);
+    const avatarEditor = prepareAvatar(node,value => { avatar = value; }, initialBackground, recruited);
     node.elements.engine.value = initialEngine;
     const filter = node.elements['skill-filter'];
     const manual = node.elements['skill-name'];
@@ -511,49 +503,32 @@ export function createForms(ctx) {
     const pad = value => String(value).padStart(2,'0');
     return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
-  function soleBinding(botId) {
-    const bindings = state.data.bindings.filter(binding => binding.botId === botId);
-    return bindings.length === 1 ? bindings[0] : undefined;
-  }
-  function openTask(task=null,botId='',binding) {
-    if (!task && !state.data.bots.length) return openBot();
-    const initialBot = byId('bots',task?.botId || botId) ?? state.data.bots[0];
-    const engine = engineOf(initialBot);
-    const selectBot = field('执行伙伴','<select name="botId" required ' + (task?'disabled':'') + '>' +
-      state.data.bots.map(b => option(b.id,b.name + ' · ' + engineLabel(b))).join('') + '</select>');
-    const when = task?.schedule || {kind:'now'};
-    const node = form(task ? '编辑工作安排':'安排工作',selectBot +
+  function openTask(task) {
+    const selectBot = definition([['执行伙伴',botName(task.botId)]]);
+    const when = task.schedule;
+    const node = form('编辑计划',selectBot +
       field('工作名称',input('title',task?.title,'required autofocus maxlength="200" placeholder="例如，第 6 集分场稿"')) +
       field('任务要求',text('prompt',task?.prompt,'required rows="4" maxlength="32000" placeholder="交代要完成的工作和交付方式…"'),
         '需要下载的产出，请让伙伴在回复中附上文件链接。') +
-      (task ? definition([['项目', projectLabel(task)],['工作目录',task.cwd || '默认工作目录']]) : projectFields()) +
+      definition([['项目', projectLabel(task)],['工作目录',task.cwd || '默认工作目录']]) +
       field('执行时间','<select name="kind">' + option('now','立即执行') + option('once','指定时间') + option('daily','每天') + '</select>') +
       '<div data-once>' + field('开始时间',input('at',when.kind === 'once' ? localInput(when.at) : '','type="datetime-local"'),
         '按当前设备的本地时间填写。') + '</div>' +
       '<div data-daily>' + field('每日开始时间',input('time',when.time || '09:00','type="time"'),
         '按运行 Pip 的电脑时区执行' + (state.data.timeZone ? '（' + state.data.timeZone + '）' : '') + '。') + '</div>',
-      buttons(task ? '保存修改':'安排工作'),async values => {
+      buttons('保存修改'),async values => {
         const kind = values.get('kind');
         const schedule = kind === 'once' ? {kind,at:new Date(values.get('at')).toISOString()} :
           kind === 'daily' ? {kind,time:values.get('time')} : {kind};
         const patch = {title:values.get('title').trim(),prompt:values.get('prompt').trim()};
-        if (!task || JSON.stringify(schedule) !== JSON.stringify(task.schedule)) patch.schedule = schedule;
-        const payload = task ? patch : {...patch, botId:values.get('botId'),...scope(values)};
-        const saved = await api(task ? idPath('tasks',task.id) : wb + '/tasks',task ? 'PATCH':'POST',payload);
+        if (JSON.stringify(schedule) !== JSON.stringify(task.schedule)) patch.schedule = schedule;
+        const saved = await api(idPath('tasks',task.id),'PATCH',patch);
         return () => {
           if (saved?.runId) location.hash = 'runs/' + encodeURIComponent(saved.runId);
-          else if (saved?.id) location.hash = 'tasks/' + encodeURIComponent(saved.id);
-          toast(saved?.runId ? '已提交执行' : task ? '工作安排已保存' : '工作已安排');
+          toast(saved?.runId ? '已提交执行' : '计划已保存');
         };
       });
     node.elements.kind.value = when.kind;
-    node.elements.botId.value = initialBot?.id || '';
-    if (!task) {
-      const bot = node.elements.botId;
-      const choose = prepareProjects(node);
-      choose(engine,binding || soleBinding(bot.value));
-      bot.addEventListener('change',() => choose(engineOf(byId('bots',bot.value)),soleBinding(bot.value)));
-    }
     const update = () => {
       for (const [kind,name] of [['once','at'],['daily','time']]) {
         const selected = node.elements.kind.value === kind;
@@ -592,8 +567,9 @@ export function createForms(ctx) {
     const task = byId('tasks',run.taskId);
     const info = [['执行伙伴',botName(run.botId)],['项目',projectLabel(run)],['创建时间',dateTime(run.createdAt)]];
     if (run.finishedAt) info.push(['完成时间',dateTime(run.finishedAt)]);
-    const links = (run.threadId ? '<a class="button primary" href="' + html(chat(run.threadId,id)) + '">打开原会话</a>' : '') +
-      (task ? '<a class="button" href="#tasks/' + encodeURIComponent(task.id) + '">查看工作安排</a>' : '') +
+    const links = (run.roomId ? '<a class="button primary" href="#room/' + encodeURIComponent(run.roomId) + '">回到对话</a>' : '') +
+      (run.threadId ? '<a class="button primary" href="' + html(chat(run.threadId,id)) + '">打开原会话</a>' : '') +
+      (task ? '<a class="button" href="#bot/' + encodeURIComponent(task.botId) + '/' + encodeURIComponent(task.id) + '">查看计划</a>' : '') +
       (live(run) ? action('停止执行','run-stop',id,'danger') : task ? taskRunControl(task,'再次运行') : '');
     const hasFiles = Boolean(run.result && !live(run));
     const markup = '<div class="detail-stack"><div class="actions">' + links + '</div>' +
@@ -652,7 +628,7 @@ export function createForms(ctx) {
       await api(idPath('bots',id),'DELETE'); location.hash = 'team'; toast('伙伴已删除');
     });
     if (name === 'task-delete' && task) return confirm('删除工作安排','删除“' + task.title + '”后将停止后续排期。','删除安排',
-      async () => { await api(idPath('tasks',id),'DELETE'); if (location.hash === '#tasks/' + encodeURIComponent(id)) location.hash = 'tasks'; toast('工作安排已删除'); });
+      async () => { await api(idPath('tasks',id),'DELETE'); toast('工作安排已删除'); });
     if (name === 'run-stop') return confirm('停止执行','确定停止这次执行吗？','停止执行',
       async () => { await api(idPath('runs',id) + '/stop','POST',{}); toast('已请求停止'); });
     if (!task || saving) return;
@@ -674,5 +650,5 @@ export function createForms(ctx) {
       toast(errorMessage(err));
     } finally { saving = false; button.disabled = false; }
   }
-  return { openBot, openTask, openBinding, openSidecar, taskDetail, runDetail, attachRunFiles, clearDetail:() => attachRunFiles(null), handle };
+  return { openBot, openBinding, openSidecar, taskDetail, runDetail, attachRunFiles, clearDetail:() => attachRunFiles(null), handle };
 }

@@ -366,7 +366,57 @@ function updateChatLocation() {
   $('cwd').title = $('cwd').textContent;
 }
 
+const planForm = $('plans-form');
+function selectPlan() {
+  const plan = state.plans.find(item => item.id === planForm.elements.plan.value);
+  if (!plan) return;
+  const daily = plan.schedule.kind === 'daily';
+  const input = planForm.elements.time;
+  input.type = daily ? 'time' : 'datetime-local';
+  if (daily) input.value = plan.schedule.time;
+  else {
+    const date = new Date(plan.schedule.at);
+    input.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0,16);
+  }
+  $('plans-zone').textContent = daily ? '每天按运行 Pip 的电脑时区执行。' : '按当前设备的本地时间填写。';
+  input.defaultValue = input.value;
+  planForm.elements.enabled.checked = plan.enabled;
+}
+$('thread-plans').onclick = () => {
+  planForm.elements.plan.replaceChildren(...state.plans.map(plan => new Option(plan.title,plan.id)));
+  $('plans-error').textContent = '';
+  selectPlan();
+  $('plans-dialog').showModal();
+};
+planForm.elements.plan.onchange = selectPlan;
+$('plans-close').onclick = () => $('plans-dialog').close();
+planForm.onsubmit = async event => {
+  event.preventDefault();
+  const plan = state.plans.find(item => item.id === planForm.elements.plan.value);
+  if (!plan) return;
+  const selection = state.selection;
+  const button = event.submitter;
+  const input = planForm.elements.time;
+  const schedule = plan.schedule.kind === 'daily' ? {kind:'daily',time:input.value} :
+    {kind:'once',at:new Date(input.value).toISOString()};
+  const enabled = planForm.elements.enabled.checked;
+  button.disabled = true;
+  try {
+    const response = await fetch('./api/workbench/tasks/' + encodeURIComponent(plan.id),{
+      method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(
+        input.value === input.defaultValue ? {enabled} : {schedule,enabled})
+    });
+    const saved = await response.json();
+    if (selection !== state.selection) return;
+    if (!response.ok) throw Error(saved.error || '计划保存失败。');
+    state.plans = state.plans.map(item => item.id === plan.id ? saved : item);
+    $('plans-dialog').close();
+  } catch (error) {
+    if (selection === state.selection) $('plans-error').textContent = error.message;
+  } finally { button.disabled = false; }
+};
 function updateChatContext() {
+  $('thread-plans').hidden = !state.plans?.length;
   const run = state.selected?.id === sourceThread ? sourceRun : null;
   const bot = state.bot;
   const botName = $('chat-bot-name');
@@ -777,6 +827,8 @@ function clearSelection() {
   state.selection++;
   state.selected = null;
   state.bot = null;
+  state.plans = [];
+  if ($('plans-dialog').open) $('plans-dialog').close();
   state.hasModelOptions = null;
   state.currentModelName = '';
   state.supportsImages = null;
@@ -815,6 +867,7 @@ async function readLatest(id, selection, preserveOlder = false, latestOnly = fal
   const projectChanged = !state.bot || state.selected.projectId !== projectId;
   state.selected = result.thread;
   state.bot = result.bot ?? null;
+  state.plans = result.plans || [];
   const engine = state.engine;
   if (state.bot && projectId && projectChanged && !state.projects[engine].some(({ id }) => id === projectId)) {
     void api(projectsPath(engine), undefined, state.conversationRequest.signal).then(({ projects }) => {

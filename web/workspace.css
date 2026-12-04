@@ -98,7 +98,7 @@ body { margin: 0; color: var(--ink); background: var(--canvas); }
     border: 0; border-top: 1px solid var(--line);
   }
   .workspace-rail .workspace-brand, .workspace-connection, .workspace-caption, .workspace-companion { display: none; }
-  .workspace-pages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; min-height: 60px; }
+  .workspace-pages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; min-height: 60px; }
   .workspace-pages a { flex-direction: column; justify-content: center; gap: 3px; padding: 4px 1px; min-height: 52px; font-size: 10px; }
   .workspace-pages a[aria-current="page"] { background: var(--lime); color: var(--on-lime); }
   .workspace-utility { display: contents; }

@@ -80,6 +80,7 @@
         </header>
         <div id="chat-context" class="chat-context" hidden>
           <p id="chat-bot-name" class="chat-bot-name" hidden></p>
+          <button id="thread-plans" type="button" class="secondary" hidden>定时计划</button>
           <a id="return-run" class="context-link" hidden>返回运行记录</a>
           <a id="return-bot" class="context-link" hidden>返回伙伴</a>
         </div>
@@ -151,6 +152,18 @@
         <button class="secondary" type="button" data-close>取消</button>
         <button id="model-apply" class="primary" type="submit">确定</button>
       </div>
+    </form>
+  </dialog>
+  <dialog id="plans-dialog" aria-labelledby="plans-heading">
+    <form id="plans-form">
+      <h2 id="plans-heading">本会话的定时计划</h2>
+      <label>计划<select name="plan"></select></label>
+      <p id="plans-zone"></p>
+      <label>执行时间<input name="time" required></label>
+      <label><input name="enabled" type="checkbox">启用计划</label>
+      <p id="plans-error" role="alert"></p>
+      <button type="submit">保存</button>
+      <button type="button" id="plans-close">关闭</button>
     </form>
   </dialog>
   <dialog id="manage-dialog" aria-labelledby="manage-heading">

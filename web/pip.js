@@ -1,15 +1,14 @@
 import { createForms } from './pip-forms.js';
 import { createSettings } from './pip-settings.js';
 import { icon, setWorkspacePage, workspaceNav } from './workspace.js';
-import { avatarPath, botActivity, createMonsterWorkbench } from './monster-workbench.js';
-import { applyAvatarBackgrounds, avatarBackground } from './avatar-presets.js';
+import { avatarPath, botActivity, createMonsterWorkbench, restPeriod } from './monster-workbench.js';
+import { applyAvatarBackgrounds, avatarBackground, avatarPresets } from './avatar-presets.js';
 import { createMemoryPanel } from './bot-memory.js';
 
 const $ = id => document.getElementById(id);
 const wb = 'api/workbench';
 const remote = location.pathname.startsWith('/link/');
 const isDesktop = navigator.userAgent.includes('PipDesktop/1.0') && !remote;
-const phoneView = !isDesktop && window.matchMedia?.('(max-width: 760px)').matches;
 const engineOf = bot => bot?.engine === 'antigravity' ? 'antigravity' : 'codex';
 const engineLabel = bot => engineOf(bot) === 'antigravity' ? 'Antigravity' : 'Codex';
 const emptyCatalog = () => ({models:[],skills:[],workspace:'',timeZone:''});
@@ -36,17 +35,17 @@ const roleTemplates = {
 };
 let refreshRequest;
 let snapshot = '';
+let lastRestPeriod;
 let toastTimer;
 const catalogJobs = new Map();
 let seq = 0;
 let currentPage;
 let landingPage = 'team';
 const filters = {
-  tasks: {query:'', status:'all', labels:[['all','全部'],['active','进行中'],['scheduled','已安排'],['manual','按需'],['paused','已暂停'],['ended','已结束']]},
   runs: {query:'', status:'all', labels:[['all','全部'],['active','进行中'],['completed','已完成'],['failed','执行失败'],['interrupted','已停止']]},
   team: {query:'', status:'all', labels:[['all','全部'],['active','工作中'],['idle','待命']]},
 };
-const pageNames = {tasks:'工作安排',runs:'运行记录',team:'工作台',settings:'设置'};
+const pageNames = {room:'对话',runs:'运行记录',team:'工作台',settings:'设置'};
 const routeId = (page, id) => '#' + (page === 'team' ? 'bot' : page) + '/' + encodeURIComponent(id);
 const viewId = Array.from(crypto.getRandomValues(new Uint8Array(12)), n => n.toString(16).padStart(2,'0')).join('');
 
@@ -141,37 +140,111 @@ function row(href, title, sub, flag, selected, leading = '') {
 const chip = (label, kind = '') => '<span class="chip ' + html(kind) + '">' + html(label) + '</span>';
 const sortedRuns = () => [...state.data.runs].sort((a,b) => b.createdAt.localeCompare(a.createdAt));
 const liveRun = run => run.status === 'running' || run.status === 'queued';
-function taskState(task, activeTasks) {
-  if (activeTasks.has(task.id)) return 'active';
-  if (task.schedule.kind === 'now') return 'manual';
-  if (task.enabled) return 'scheduled';
-  return task.schedule.kind === 'once' && new Date(task.schedule.at) <= Date.now() ? 'ended' : 'paused';
-}
-function taskRow(task, activeTasks, selected) {
-  const status = taskState(task, activeTasks);
-  return row(routeId('tasks',task.id),task.title,
-    [botName(task.botId),projectLabel(task),scheduleLabel(task)].join(' · '),
-    chip(filters.tasks.labels.find(([value]) => value === status)[1],status),selected);
-}
 function runRow(run, selected) {
   return row(routeId('runs',run.id), run.title, [botName(run.botId),projectLabel(run),dateTime(run.createdAt)].join(' · '),
     chip(run.waitingForPermission ? '等待授权' : statuses[run.status] || run.status,run.status),selected);
 }
-function botProfile(bot, activeTasks) {
+function roomList(botId) {
+  const rooms = (state.data.rooms || []).filter(room => !botId || room.botIds.includes(botId)).toReversed();
+  if (!rooms.length) return '';
+  return '<section class="settings-section"><h3>我的对话</h3>' + rooms.map(room =>
+    '<a class="binding-row" href="#room/' + encodeURIComponent(room.id) + '">' + html(room.title) +
+    ' <small>' + (room.botIds.length > 1 ? '群聊' : '私聊') + '</small></a>').join('') + '</section>';
+}
+
+function newRoom(group, botId) {
+  const dialog = $('dialog');
+  $('dialog-title').textContent = group ? '发起群聊' : '新建对话';
+  $('dialog-body').innerHTML = '<form class="detail-stack"><label class="field">对话名称<input name="title" maxlength="120" placeholder="' +
+    (group ? '例如：新品发布' : '例如：选题讨论') + '"></label>' +
+    (group ? '<fieldset><legend>群成员</legend>' + state.data.bots.map(bot =>
+      '<label class="binding-row"><input type="checkbox" name="members" value="' + html(bot.id) + '">' + html(bot.name) + '</label>').join('') + '</fieldset>' : '') +
+    '<p role="alert"></p><button class="primary">开始对话</button></form>';
+  const form = $('dialog-body').querySelector('form');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    const botIds = group ? fields.getAll('members') : [botId];
+    const error = form.querySelector('[role=alert]');
+    if (group && botIds.length < 2) { error.textContent = '请选择至少两位伙伴。'; return; }
+    const title = fields.get('title').trim() || (group ? '伙伴群聊' : '与' + botName(botId) + '的对话');
+    event.submitter.disabled = true;
+    try {
+      const room = await api(wb + '/rooms','POST',{title,botIds});
+      dialog.close();
+      await refresh();
+      location.hash = 'room/' + room.id;
+    } catch (e) { error.textContent = e.message; event.submitter.disabled = false; }
+  };
+  dialog.showModal();
+}
+
+const roomDrafts = new Map();
+let composingRoom;
+function drawRoom(id) {
+  const room = state.data.rooms?.find(item => item.id === id);
+  $('room-compose').hidden = !room;
+  $('room-title').textContent = room?.title || '找不到这段对话';
+  $('room-members').textContent = room?.botIds.map(botName).join('、') || '';
+  const memberIds = room?.botIds.filter(id => byId('bots',id)) || [];
+  if (composingRoom !== id) {
+    if (composingRoom) roomDrafts.set(composingRoom, $('room-text').value);
+    $('room-text').value = roomDrafts.get(id) || '';
+    composingRoom = id;
+  }
+  $('room-to').hidden = memberIds.length < 2;
+  update('room-recipient','<option value="">全体成员</option>' + memberIds.map(id =>
+    '<option value="' + html(id) + '">' + html(botName(id)) + '</option>').join(''));
+  const replies = state.data.runs.filter(run => run.roomId === id).toReversed();
+  update('room-history',(room?.messages || []).map(message =>
+    '<article class="sheet"><strong>你</strong><small> · ' + html(dateTime(message.createdAt)) + '</small><pre class="result">' + html(message.text) + '</pre></article>' +
+    replies.filter(run => run.messageId === message.id).map(run =>
+      '<article class="sheet"><strong>' + html(run.speaker) + (run.review ? ' · 群内汇总' : '') + '</strong> <a href="#runs/' +
+      encodeURIComponent(run.id) + '">' + html(run.waitingForPermission ? '等待授权' : statuses[run.status]) + '</a><pre class="result">' +
+      html(run.result || run.error || run.progress || '') + '</pre></article>').join('')).join(''));
+}
+const pendingMessages = new Map();
+$('room-compose').onsubmit = async event => {
+  event.preventDefault();
+  const id = composingRoom;
+  const input = $('room-text');
+  const text = input.value.trim();
+  if (!text || !id) return;
+  const botId = $('room-recipient').value;
+  const previous = pendingMessages.get(id);
+  const message = previous?.text === text && previous.botId === botId ? previous :
+    { text, botId, clientId: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-') };
+  pendingMessages.set(id,message);
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    await api(idPath('rooms',id) + '/messages','POST',message);
+    pendingMessages.delete(id);
+    if (id === composingRoom && input.value.trim() === text) input.value = '';
+    if (roomDrafts.get(id)?.trim() === text) roomDrafts.delete(id);
+    await refresh();
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+};
+
+function botProfile(bot, planId) {
   const {tasks,bindings} = state.data;
-  const sessionRows = bindings.filter(b => b.botId === bot.id).map(b =>
+  const sessionRows = bindings.filter(b => b.botId === bot.id && !b.roomId).map(b =>
     '<div class="binding-row"><div class="binding-project"><strong>' + html(projectLabel(b)) + '</strong><span class="sub">' +
     html(b.cwd || '默认工作目录') + '</span></div><div class="actions">' +
-    action('安排工作','task-for-binding',b.id,'compact') + action('打开会话','resume-binding',b.id,'compact') + '</div></div>').join('');
-  const jobs = tasks.filter(t => t.botId === bot.id).reverse().map(t => taskRow(t,activeTasks,false)).join('');
+    action('打开会话','resume-binding',b.id,'compact') + '</div></div>').join('');
+  const jobs = tasks.filter(t => t.botId === bot.id).reverse().map(task =>
+    '<details class="sheet" ' + (task.id === planId ? 'open' : '') + '><summary>' + html(task.title) + ' · ' +
+    html(scheduleLabel(task)) + (task.schedule.kind !== 'now' && !task.enabled ? ' · 未启用' : '') + '</summary>' +
+    forms.taskDetail(task).markup + '</details>').join('');
   const runs = sortedRuns().filter(r => r.botId === bot.id).slice(0,5).map(r => runRow(r,false)).join('');
-  return '<div class="detail-stack"><div class="actions">' + action('＋ 安排工作','task-new',bot.id,'primary') +
+  return '<div class="detail-stack"><div class="actions">' + action('新建对话','room-new',bot.id,'primary') +
     action('编辑伙伴','bot-edit',bot.id) + action('记忆与成长','bot-memory',bot.id) +
     (isDesktop && engineOf(bot) === 'antigravity' ? action('在 Antigravity 桌面新建会话','agy-sidecar',bot.id) : '') + '</div>' +
-    '<section><div class="section-head"><h3>项目会话</h3>' + action('＋ 绑定项目','bind',bot.id,'compact') +
+    roomList(bot.id) + '<section><div class="section-head"><h3>项目会话</h3>' + action('＋ 绑定项目','bind',bot.id,'compact') +
     '</div><div class="sheet">' + (sessionRows || empty('绑定项目后，可以安排工作，也可以和这位伙伴继续对话。')) + '</div></section>' +
     '<section><h3>最近运行</h3><div class="sheet">' + (runs || empty('这位伙伴还没有运行记录。')) + '</div></section>' +
-    '<section><h3>工作安排</h3><div class="sheet">' + (jobs || empty('这位伙伴还没有工作安排。')) + '</div></section>' +
+    (jobs ? '<section><h3>已有计划</h3>' + jobs + '</section>' : '') +
     '<section><h3>工作说明</h3><pre class="result">' + html(bot.instructions || '尚未填写。') + '</pre></section>' +
     (bot.skills.length ? '<section><h3>技能</h3><div class="taglist">' + bot.skills.map(s => chip(s)).join('') + '</div></section>' : '') + '</div>';
 }
@@ -192,20 +265,28 @@ function update(id, markup) {
   else if (key) node.querySelector('[data-action="' + CSS.escape(key) + '"][data-id="' + CSS.escape(dataId) + '"]')?.focus({preventScroll:true});
 }
 function locationView() {
-  const [route,id] = location.hash.slice(1).split('/');
-  if (route === 'bot' || route === 'team') return {page:'team',id};
-  if (route === 'tasks' || route === 'runs' || route === 'settings') return {page:route,id};
+  const [route,id,planId] = location.hash.slice(1).split('/');
+  if (route === 'bot' || route === 'team') return {page:'team',id,planId};
+  if (route === 'room') return {page:'room',id};
+  if (route === 'tasks') {
+    const task = byId('tasks',id);
+    const target = task ? 'bot/' + encodeURIComponent(task.botId) + '/' + encodeURIComponent(task.id) : 'team';
+    if (state.paired) history.replaceState(history.state,'','#' + target);
+    return {page:'team',id:task?.botId,planId:task?.id};
+  }
+  if (route === 'runs' || route === 'settings') return {page:route,id};
   return {page:landingPage};
 }
 function draw(navigate=false) {
   if (!state.paired) return;
-  const {page,id} = locationView();
+  const {page,id,planId} = locationView();
   const changed = currentPage !== page;
   currentPage = page;
   if (page !== 'team') document.body.classList.remove('cave-home');
   setWorkspacePage(page);
   $('settings').hidden = page !== 'settings';
-  $('board').hidden = page === 'settings';
+  $('board').hidden = page === 'settings' || page === 'room';
+  $('room-view').hidden = page !== 'room';
   showSettings(page === 'settings' ? id || 'general' : undefined);
   const showDesktop = page === 'settings' && !$('settings-general').hidden;
   if (desktopVisible !== showDesktop) {
@@ -214,21 +295,21 @@ function draw(navigate=false) {
     else stopDesktopStatus();
   }
   document.title = pageNames[page] + ' · Pip';
+  if (page === 'room') { forms.clearDetail(); drawRoom(id); return; }
   if (page === 'settings') {
     forms.clearDetail();
     if (navigate) $('settings').querySelector('h1')?.focus();
     return;
   }
 
-  const {tasks,bots} = state.data;
-  const entries = page === 'team' ? bots : page === 'tasks' ? [...tasks].reverse() :
+  const {bots} = state.data;
+  const entries = page === 'team' ? bots :
     sortedRuns().sort((a,b) => Number(liveRun(b)) - Number(liveRun(a)));
   const filter = filters[page];
-  const activeTasks = new Set(state.data.runs.filter(liveRun).map(r => r.taskId));
   const query = filter.query.trim().toLocaleLowerCase();
   const visible = entries.filter(entry => {
     const status = page === 'team' ? (botActivity(entry.id, state.data.runs).run ? 'active' : 'idle') :
-      page === 'tasks' ? taskState(entry,activeTasks) : liveRun(entry) ? 'active' : entry.status;
+      liveRun(entry) ? 'active' : entry.status;
     const words = page === 'team' ? [entry.name,engineLabel(entry),entry.model,entry.instructions,...entry.skills] :
       [entry.title,botName(entry.botId),projectLabel(entry)];
     return (filter.status === 'all' || filter.status === status) && words.join(' ').toLocaleLowerCase().includes(query);
@@ -242,12 +323,14 @@ function draw(navigate=false) {
   $('board').classList.toggle('team-home', teamHome);
   $('board').classList.toggle('team-detail', page === 'team' && hasDetail);
   $('team-overview').hidden = !teamHome;
+  $('talent-market').hidden = !teamHome;
   $('workbench-aside').hidden = !teamHome;
   $('collection-heading').hidden = !teamHome;
   $('board-layout').classList.toggle('team-layout', teamHome);
   if (teamHome) {
     update('team-overview', monsters.overview());
-    update('workbench-aside', monsters.sidebar());
+    update('talent-market', monsters.market());
+    update('workbench-aside', roomList() + monsters.sidebar());
   }
   $('board-layout').dataset.selected = id && hasDetail ? 'true' : 'false';
   $('inspector').hidden = !hasDetail;
@@ -257,11 +340,11 @@ function draw(navigate=false) {
     $('search').value = filter.query;
     $('search').placeholder = page === 'team' ? '搜索伙伴、引擎或技能' : '搜索名称、伙伴或项目';
   }
-  const primary = page === 'team' ? action('＋ 添加伙伴','bot-new','','primary') :
-    page === 'tasks' && entries.length ? action('＋ 安排工作','task-new','','primary') : '';
+  const primary = page === 'team' ? (bots.length >= 2 ? action('发起群聊','group-new','') : '') + action('＋ 添加伙伴','bot-new','','primary') :
+    '';
   const title = pageNames[page];
   const subtitle = teamHome ? '欢迎回来，伙伴们都在这里。' : page === 'team' ? '查看伙伴配置、项目会话和工作记录。' :
-    page === 'tasks' ? '为伙伴安排任务，选择立即执行或定时运行。' : '查看任务进度、执行结果和交付文件。';
+    '查看任务进度、执行结果和交付文件。';
   update('page-heading','<div class="page-breadcrumb"><span>Pip</span><span aria-hidden="true">/</span>' + pageNames[page] + '</div>' +
     '<header class="page-head"><div class="page-title"><h1 tabindex="-1">' + title + '</h1><p>' + subtitle + '</p></div>' +
     '<div class="actions">' + action('刷新','refresh-view','','refresh-button') + primary + '</div></header>');
@@ -270,7 +353,6 @@ function draw(navigate=false) {
     label + '</button>').join(''));
   const rows = visible.map(entry => {
     const active = selected === entry;
-    if (page === 'tasks') return taskRow(entry,activeTasks,active);
     if (page === 'runs') return runRow(entry,active);
     if (teamHome) return monsters.card(entry);
     const activity = botActivity(entry.id, state.data.runs);
@@ -278,17 +360,14 @@ function draw(navigate=false) {
   }).join('');
   const emptyState = query || filter.status !== 'all' ? '<div class="empty-state"><h2>没有匹配的结果</h2>' +
     action('清除筛选','clear-filters','') + '</div>' : page === 'runs' ? '<div class="empty-state">' + icon('terminal') +
-    '<h2>还没有运行记录</h2><p>到工作安排运行一项工作，就能在这里查看进度和交付文件。</p><a class="button" href="#tasks">查看工作安排</a></div>' :
-    page === 'tasks' ? '<div class="empty-state">' + icon('calendar') +
-    '<h2>还没有工作安排</h2><p>为伙伴指定项目和工作要求，再选择立即执行或定时运行。</p>' +
-    action(bots.length ? '＋ 安排工作' : '＋ 添加伙伴',bots.length ? 'task-new' : 'bot-new','','primary') + '</div>' : monsters.empty();
+    '<h2>还没有运行记录</h2><p>在对话里给伙伴交代工作后，可以在这里查看进度和结果。</p><a class="button" href="#team">前往工作台</a></div>' : monsters.empty();
   update('content',teamHome ? monsters.scene(visible,emptyState,filter.status + ':' + query) : rows ? '<div class="record-list">' + rows + '</div>' : emptyState);
   if (!selected) {
     forms.clearDetail();
   } else {
     const detail = page === 'team' ? {title:selected.name,summary:[engineLabel(selected),selected.model].filter(Boolean).join(' · '),
-      markup:botProfile(selected,activeTasks)} :
-      page === 'tasks' ? forms.taskDetail(selected) : forms.runDetail(selected);
+      markup:botProfile(selected,planId)} :
+      forms.runDetail(selected);
     const heading = '<h2 id="inspector-title" tabindex="-1">' + html(detail.title) + '</h2>' +
       (detail.summary ? '<p class="sub">' + html(detail.summary) + '</p>' : '');
     update('inspector-heading','<a class="inspector-back" href="#' + page + '">← ' + pageNames[page] + '</a>' +
@@ -329,7 +408,7 @@ async function refresh(force=false) {
     const data = await api(wb, 'GET', undefined, request.signal);
     if (refreshRequest !== request) return;
     const first = !state.paired;
-    if (first) landingPage = phoneView && data.runs.length ? 'runs' : 'team';
+    if (first) landingPage = 'team';
     state.online = state.paired = true;
     $('shell').hidden = false;
     $('gate').hidden = true;
@@ -337,7 +416,9 @@ async function refresh(force=false) {
     $('workspace-device').parentElement?.removeAttribute('data-offline');
     const next = JSON.stringify(data);
     state.data = data;
-    if (next !== snapshot || first || force) {
+    const period = restPeriod();
+    if (next !== snapshot || first || force || (!$('talent-market').hidden && lastRestPeriod !== period)) {
+      lastRestPeriod = period;
       snapshot = next;
       for (const label of [$('workbench-version'), $('mobile-version')]) {
         label.textContent = data.appVersion ? 'v' + data.appVersion : '';
@@ -430,7 +511,15 @@ async function checkDesktop(initial = false, action) {
   } finally { clearTimeout(deadline); }
 }
 const forms = createForms({state,html,api,wb,idPath,chat,byId,botName,projectLabel,scheduleLabel,dateTime,statuses,
-  action,toast,refresh,loadCatalog,engineOf,engineLabel,botAvatar});
+  action,toast,refresh,loadCatalog,engineOf,engineLabel,botAvatar,
+  showStation(id) {
+    filters.team.query = '';
+    $('search').value = '';
+    filters.team.status = 'all';
+    monsters.showStation(id);
+    draw();
+    $('content').querySelector('[data-focus-key="identity-' + CSS.escape(id) + '"]')?.focus();
+  }});
 let memoryPanel;
 const showSettings = createSettings({ $, api, html, dateTime, refreshName: presence });
 workspaceNav(locationView().page);
@@ -477,6 +566,12 @@ document.addEventListener('click', async event => {
   if (name === 'refresh') return void refresh(true);
   if (name === 'close') return $('dialog').close();
   if (name === 'bot-template') return forms.openBot(null,roleTemplates[id]);
+  if (name === 'room-new' || name === 'group-new') return newRoom(name === 'group-new', id);
+  if (name === 'recruit') {
+    const preset = avatarPresets.find(item => item.path === id);
+    if (preset) forms.openBot(null, {name:preset.name, instructions:'根据安排完成工作，并汇报进展和结果。'}, preset);
+    return;
+  }
   if (name === 'bot-new') return forms.openBot();
   if (name === 'bot-edit') return forms.openBot(byId('bots',id));
   if (name === 'bot-memory') {
@@ -484,12 +579,6 @@ document.addEventListener('click', async event => {
     return memoryPanel.open(byId('bots',id));
   }
   if (name === 'agy-sidecar' && isDesktop) return forms.openSidecar(byId('bots',id));
-  if (name === 'task-new') return forms.openTask(null,id);
-  if (name === 'task-for-binding') {
-    const binding = byId('bindings',id);
-    if (binding) forms.openTask(null,binding.botId,binding);
-    return;
-  }
   if (name === 'bind') return forms.openBinding(id);
   void forms.handle(name,id,el);
 });

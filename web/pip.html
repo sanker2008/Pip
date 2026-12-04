@@ -20,11 +20,21 @@
     <main id="main" tabindex="-1">
       <div id="offline" class="notice" role="status" hidden><span></span><button type="button" data-action="refresh">重试</button></div>
       
+      <section id="room-view" class="settings-page" hidden>
+        <a href="#team">← 工作台</a><h1 id="room-title"></h1><p id="room-members"></p>
+        <div id="room-history" class="detail-stack"></div>
+        <form id="room-compose" class="settings-section" aria-label="发送消息">
+          <label class="field" id="room-to">发给<select id="room-recipient" name="botId"></select></label>
+          <label class="field">消息<textarea id="room-text" name="text" rows="3" maxlength="24000" required placeholder="说说想法，或者直接交代工作…"></textarea></label>
+          <button type="submit" class="primary">发送</button>
+        </form>
+      </section>
       <div id="board">
         <div id="page-heading"></div>
         <section id="team-overview" aria-label="工作台概览" hidden></section>
+        <section id="talent-market" aria-labelledby="market-title" hidden></section>
         <div id="filters">
-          <h2 id="collection-heading" hidden>我的伙伴</h2>
+          <h2 id="collection-heading" hidden>伙伴工位</h2>
           <label class="search-field"><svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#search"/></svg>
             <span class="visually-hidden">搜索当前列表</span><input id="search" type="search" placeholder="搜索当前列表" autocomplete="off">
           </label>

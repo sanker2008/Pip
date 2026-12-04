@@ -21,6 +21,8 @@ export function workbenchSummary({ bots, runs, bindings }) {
   };
 }
 
+export const restPeriod = () => Math.floor(Date.now() / 120000);
+
 export function avatarPath(bot) {
   const seed = String(bot?.id || bot?.name || 'Pip');
   const index = Array.from(seed).reduce((hash, char) => (hash * 31 + char.codePointAt(0)) >>> 0, 0) % avatarPresets.length;
@@ -32,6 +34,27 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
   let room = 0;
   let filterKey = '';
   const pageSize = 6;
+
+  const candidates = avatarPresets.map(preset => ({preset, offset:Math.floor(Math.random() * 8)}));
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+
+  function market() {
+    const occupied = new Set(state.data.bots.map(bot => {
+      if (bot.avatarPreset) return bot.avatarPreset;
+      if (!bot.avatarUrl) return avatarPath(bot).slice(2);
+      return sceneSprite(bot)?.replace('./scene/', 'avatars/').replace('.webp', '.png');
+    }));
+    const waiting = candidates.filter(({preset}) => !occupied.has(preset.path));
+    return '<header class="market-header"><div><h2 id="market-title">怪兽人才市场</h2><p>点选小怪兽，为它安排工作</p></div><strong>' +
+      waiting.length + ' 位候场</strong></header><div class="market-floor">' + waiting.map(({preset, offset}) =>
+        '<button type="button" class="market-monster scatter-' + offset + '" data-action="recruit" data-id="' + preset.path +
+        '" aria-label="招募' + html(preset.name) + '"><span>' + html(preset.name) + '</span><img loading="lazy" decoding="async" src="./' +
+        preset.path + '" alt="" width="74" height="74"></button>').join('') +
+      (waiting.length ? '' : '<p>所有小怪兽都已入职。</p>') + '</div>';
+  }
 
   function overview() {
     const summary = workbenchSummary(state.data);
@@ -48,17 +71,22 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
     const projects = new Set(bindings.map(binding => binding.projectId || binding.cwd).filter(Boolean)).size;
     const skills = engineOf(bot) === 'antigravity' ? '本机技能' : bot.skills.length + ' 项技能';
     const href = '#bot/' + encodeURIComponent(bot.id);
-    const sprite = sceneSprite(bot, avatarPath(bot));
+    const preset = avatarPresets.find(item => item.path === bot.avatarPreset);
+    const sprite = preset ? './' + preset.path : sceneSprite(bot, avatarPath(bot)) || (!bot.avatarUrl && avatarPath(bot));
+    const rest = (restPeriod() + Array.from(bot.id).reduce((sum, ch) => sum + ch.codePointAt(0), 0)) % 2;
+    const label = activity.kind === 'idle' ? (rest ? '摸鱼' : '放空') : activity.label;
+    const symbol = {running:'⚙', waiting:'!', queued:'…', idle:rest ? 'Zzz' : '☁'}[activity.kind];
     return '<article class="cave-station" data-status="' + activity.kind + '">' +
       '<a class="cave-character' + (sprite ? '' : ' cave-portrait') + '" data-focus-key="identity-' + html(bot.id) +
       '" href="' + href + '" aria-label="查看' + html(bot.name) + '的工位" title="' + html(bot.instructions || bot.name) + '">' +
+      '<span class="station-bubble" aria-hidden="true">' + symbol + '</span>' +
       (sprite ? '<img src="' + sprite + '" alt="" width="256" height="256" decoding="async">' : botAvatar(bot)) + '</a>' +
       '<img class="cave-bench" src="./scene/workbench.webp" alt="" width="768" height="512" decoding="async" aria-hidden="true">' +
       '<i class="cave-task-light" aria-hidden="true"></i>' +
       '<div class="cave-nameplate"><div class="cave-name-line"><a data-focus-key="profile-' + html(bot.id) + '" href="' + href +
-      '"><h3>' + html(bot.name) + '</h3></a>' + badge(activity.label, activity.kind) + '</div>' +
+      '"><h3>' + html(bot.name) + '</h3></a>' + badge(label, activity.kind) + '</div>' +
       '<p class="cave-station-meta">' + html(engineLabel(bot)) + '<span>·</span>' + projects + ' 个项目<span>·</span>' + html(skills) + '</p>' +
-      '<div class="cave-station-actions">' + action('安排工作', 'task-new', bot.id, 'cave-assign') +
+      '<div class="cave-station-actions">' + action('发起对话', 'room-new', bot.id, 'cave-assign') +
       '<a href="' + href + '" data-focus-key="details-' + html(bot.id) + '">详情 ' + icon('arrow-right') + '</a></div></div>' +
       (activity.run ? '<a class="cave-task-slip ' + activity.kind + '" href="#runs/' + encodeURIComponent(activity.run.id) + '">' +
         (activity.kind === 'waiting' ? icon('alert-circle') : icon('terminal')) + '<span>' + html(activity.run.title) + '</span>' +
@@ -88,12 +116,12 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
       (waiting ? '<p class="activity-attention">' + icon('alert-circle') + waiting + ' 项工作需要你确认</p>' : '') +
       (runs.length ? '<div class="activity-list">' + runs.map(run => {
         const kind = run.waitingForPermission && live(run) ? 'waiting' : run.status;
-        return '<a class="activity-item cave-job ' + kind + '" href="#runs/' + encodeURIComponent(run.id) + '"><div class="activity-item-head">' +
+        return '<a class="activity-item cave-job ' + kind + '" href="' + (run.roomId && !run.waitingForPermission ? '#room/' + encodeURIComponent(run.roomId) : '#runs/' + encodeURIComponent(run.id)) + '"><div class="activity-item-head">' +
           badge(kind === 'waiting' ? '等待授权' : statuses[run.status] || run.status, kind) + '</div><strong>' + html(run.title) +
           '</strong><span>' + html(botName(run.botId)) + '</span>' + (kind === 'waiting' ? '<b class="cave-review-action">去处理 ' + icon('arrow-right') + '</b>' :
           '<time datetime="' + html(run.createdAt) + '">' + html(dateTime(run.createdAt)) + '</time>') + '</a>';
-      }).join('') + '</div>' : '<div class="activity-empty">' + icon('terminal') + '<p>现在没有进行中的工作</p><span>安排一项工作，就从这里开始。</span></div>') +
-      '<a class="cave-board-link" href="#tasks">' + icon('calendar') + '查看工作安排 ' + icon('arrow-right') + '</a></section>' +
+      }).join('') + '</div>' : '<div class="activity-empty">' + icon('terminal') + '<p>现在没有进行中的工作</p><span>在对话里给伙伴交代工作。</span></div>') +
+      '</section>' +
       '<section class="cave-delivery"><header><div><span class="eyebrow">好消息放这里</span><h2>成果架</h2></div>' + icon('folder') + '</header>' +
       (completed.length ? completed.map(run => '<a class="cave-delivery-file" href="#runs/' + encodeURIComponent(run.id) + '">' + icon('folder') +
       '<div><strong>' + html(run.title) + '</strong><span>' + html(botName(run.botId)) + ' · 已完成</span></div>' + icon('arrow-right') + '</a>').join('') :
@@ -108,5 +136,9 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
       action('编剧伙伴', 'bot-template', 'writer') + action('美术伙伴', 'bot-template', 'artist') + '</div></div></div>';
   }
 
-  return { overview, card, sidebar, empty, scene, movePage(delta) { room += delta; } };
+  return { overview, market, card, sidebar, empty, scene,
+    showStation(id) {
+      filterKey = 'all:';
+      room = Math.max(0, Math.floor(state.data.bots.findIndex(bot => bot.id === id) / pageSize));
+    }, movePage(delta) { room += delta; } };
 }
