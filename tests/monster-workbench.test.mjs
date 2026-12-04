@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { access } from 'node:fs/promises';
 import { test } from 'node:test';
-import { activityRuns, avatarPath, botActivity, workbenchSummary } from '../web/monster-workbench.js';
+import { activityRuns, avatarPath, botActivity, createMonsterWorkbench, workbenchSummary } from '../web/monster-workbench.js';
 import { avatarPresets } from '../web/avatar-presets.js';
 
 const run = (id, status, extra = {}) => ({
@@ -93,4 +93,21 @@ test('fallback avatars stay stable through renaming and always point to a shippe
     assert.match(path, /^\.\/avatars\/monster-\d{2}\.png$/);
     await access(new URL('../web/' + path, import.meta.url));
   }
+});
+
+test('appearance choices remain complete and in the same order when multiple Bots reuse a preset', () => {
+  const state = { data: { bots: [], runs: [], bindings: [] } };
+  const workbench = createMonsterWorkbench({ state, html: String });
+  const choices = () => [...workbench.market().matchAll(/data-id="([^"]+)"/g)].map(match => match[1]);
+  const original = choices();
+  assert.deepEqual([...original].sort(), avatarPresets.map(preset => preset.path).sort());
+
+  const preset = original[0];
+  for (const id of ['writer', 'artist']) {
+    state.data.bots.push({ id, name: id, avatarPreset: preset });
+    assert.deepEqual(choices(), original);
+    assert.ok(choices().includes(preset));
+  }
+  state.data = { ...state.data, runs: [run('working', 'running')] };
+  assert.deepEqual(choices(), original);
 });

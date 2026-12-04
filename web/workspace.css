@@ -1,17 +1,17 @@
 :root {
   color-scheme: light;
   font: 14px/1.55 "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --canvas: #f7f8f5;
+  --canvas: #f6f7f8;
   --surface: #fff;
-  --ink: #1c342a;
-  --muted: #637168;
-  --line: #e5e9e1;
-  --edge: #cdd8cb;
+  --ink: #28332e;
+  --muted: #606a65;
+  --line: #e1e5e3;
+  --edge: #cbd2ce;
   --accent: #214e39;
   --on-accent: #fff;
   --accent-hover: #2d6248;
-  --wash: #edf4e3;
-  --soft: #f2f5ee;
+  --wash: #edf4ef;
+  --soft: #f1f3f4;
   --lime: #ddf3aa;
   --on-lime: #25462d;
   --focus: #287259;

@@ -16,7 +16,7 @@
   function apply() {
     const dark = preference === 'dark' || (preference === 'system' && system.matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    if (themeColor) themeColor.content = dark ? '#141e19' : '#f7f8f5';
+    if (themeColor) themeColor.content = dark ? '#141e19' : '#f6f7f8';
     if (picker) picker.value = preference;
   }
 

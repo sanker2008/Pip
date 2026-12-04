@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 .runtime/
+.playwright-mcp/
 node_modules/
 dist/
 distribution.json

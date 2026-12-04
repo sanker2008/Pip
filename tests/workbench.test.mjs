@@ -127,7 +127,14 @@ test('Bot avatars are normalized, survive ordinary edits and restart, and can be
   const recruited = await api('POST', '/bots', { name: '方角犀', avatar: preset });
   assert.equal(recruited.avatarPreset, preset);
   assert.match(recruited.avatarUrl, /^\/api\/images\/[a-f0-9]{64}\.webp$/);
-  assert.equal(new Workbench(options).snapshot().bots.find(item => item.id === recruited.id).avatarPreset, preset);
+  const sameAppearance = await api('POST', '/bots', { name: '另一位方角犀', avatar: preset });
+  assert.notEqual(sameAppearance.id, recruited.id);
+  assert.equal(sameAppearance.avatarPreset, preset);
+  assert.equal(sameAppearance.avatarUrl, recruited.avatarUrl);
+  const restoredBots = new Workbench(options).snapshot().bots;
+  for (const companion of [recruited, sameAppearance]) {
+    assert.deepEqual(restoredBots.find(item => item.id === companion.id), companion);
+  }
   assert.equal((await api('PATCH', '/bots/' + recruited.id, { avatar })).avatarPreset, null);
 
   const patched = await reopened.request('PATCH', '/api/workbench' + path, { avatar: await png('#cc5500') });

@@ -343,10 +343,10 @@ function draw(navigate=false) {
   const primary = page === 'team' ? (bots.length >= 2 ? action('发起群聊','group-new','') : '') + action('＋ 添加伙伴','bot-new','','primary') :
     '';
   const title = pageNames[page];
-  const subtitle = teamHome ? '欢迎回来，伙伴们都在这里。' : page === 'team' ? '查看伙伴配置、项目会话和工作记录。' :
+  const subtitle = teamHome ? '' : page === 'team' ? '查看伙伴配置、项目会话和工作记录。' :
     '查看任务进度、执行结果和交付文件。';
   update('page-heading','<div class="page-breadcrumb"><span>Pip</span><span aria-hidden="true">/</span>' + pageNames[page] + '</div>' +
-    '<header class="page-head"><div class="page-title"><h1 tabindex="-1">' + title + '</h1><p>' + subtitle + '</p></div>' +
+    '<header class="page-head"><div class="page-title"><h1 tabindex="-1">' + title + '</h1>' + (subtitle ? '<p>' + subtitle + '</p>' : '') + '</div>' +
     '<div class="actions">' + action('刷新','refresh-view','','refresh-button') + primary + '</div></header>');
   update('status-filters',filter.labels.map(([value,label]) =>
     '<button type="button" data-action="filter" data-id="' + value + '" aria-pressed="' + (filter.status === value) + '">' +

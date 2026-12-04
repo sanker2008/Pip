@@ -180,7 +180,7 @@ input, select {
 .sidebar-error { padding: 8px 17px 14px; }
 .settings-button { margin-inline-start: auto; flex: 0 0 44px; height: 44px; padding: 0; border-radius: 50%; }
 #desktop-status { color: var(--muted); font-size: 14px; line-height: 1.55; }
-#desktop-restart { --button-bg: #fff0cf; --button-ink: #744200; }
+#desktop-restart { --button-bg: var(--soft); --button-ink: var(--ink); }
 #desktop-confirm { --button-bg: #a9343c; --button-ink: #fff; }
 :root[data-theme="dark"] #desktop-restart { --button-bg: #44351e; --button-ink: #ffda96; }
 :root[data-theme="dark"] #desktop-confirm { --button-bg: #80313e; --button-ink: #fff1f2; }
