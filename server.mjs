@@ -468,13 +468,16 @@ async function handle(req, res) {
   }
   if (path === '/api/threads' && req.method === 'GET') {
     const archived = url.searchParams.get('archived') === '1';
-    const requested = Number(url.searchParams.get('limit') ?? 20);
-    if (!archived && !recentLimits.includes(requested)) throw new HttpError(400, '请选择受支持的会话数量。');
+    const paged = url.searchParams.get('paged') === '1';
+    const requested = Number(url.searchParams.get('limit') ?? (paged ? 50 : 20));
+    const page = { limit: requested, cursor: url.searchParams.get('cursor') };
+    if (!paged && !archived && !recentLimits.includes(requested)) throw new HttpError(400, '请选择受支持的会话数量。');
     if (queryEngine(url) === 'antigravity') {
       if (archived) throw new HttpError(405, 'Antigravity 会话暂不支持归档。');
-      return json(res, 200, antigravity.list(requested));
+      return json(res, 200, paged ? antigravity.listPage(page) : antigravity.list(requested));
     }
-    return json(res, 200, await conversations.list(archived, archived ? 20 : requested));
+    return json(res, 200, await (paged ? conversations.listPage(archived, page) :
+      conversations.list(archived, archived ? 20 : requested)));
   }
   if (path === '/api/projects' && req.method === 'POST') {
     const data = await body(req);

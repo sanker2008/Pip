@@ -9,12 +9,7 @@ let markdown;
 let markdownRequest;
 const renderedMessages = new WeakMap();
 const modelChoices = new Map();
-const recentLimit = $('recent-limit');
-const recentLimitPreference = 'codex-link.recent-limit';
-try {
-  const saved = localStorage.getItem(recentLimitPreference);
-  if ([...recentLimit.options].some((option) => option.value === saved)) recentLimit.value = saved;
-} catch {}
+const listPagination = $('list-pagination');
 const imageLimit = 3 * 1024 * 1024;
 const imageType = /^image\/(jpeg|png|webp)$/;
 const messageClock = new Intl.DateTimeFormat('zh-CN', {
@@ -47,6 +42,7 @@ const state = {
   currentModelName: '', supportsImages: null, permissionSending: null,
   cursor: null, events: null, reconnect: null, run: null, selection: 0, refreshing: 0, conversationRequest: null,
   sending: false, stopping: false, steered: false, chatLoading: false, readingImages: false, attachments: [],
+  listCursor: null, listLoaded: false, listHeadBoundary: null, listTailBoundary: null,
 };
 const isRunning = (run) => run?.status === 'starting' || run?.status === 'inProgress';
 const selectedArchived = () => state.selected?.archived ?? state.archived;
@@ -182,6 +178,7 @@ async function api(path, data, signal) {
     body: JSON.stringify(data),
   });
   const result = await response.json();
+  signal?.throwIfAborted();
   if (!response.ok) {
     if (response.status === 401 && path !== '/api/pair') showGate();
     const error = new Error(result.error || '操作失败，请再试一次。');
@@ -240,11 +237,18 @@ function projectPath(path) {
 
 function renderList() {
   const focused = document.activeElement?.dataset;
+  const scroller = $('threads');
+  const scrollTop = scroller.scrollTop;
+  const top = scroller.getBoundingClientRect().top;
+  const anchor = [...scroller.querySelectorAll('[data-thread-id], [data-project-key]')]
+    .find(node => node.getClientRects().length && node.getBoundingClientRect().bottom > top);
+  const anchorTop = anchor?.getBoundingClientRect().top;
   const query = $('thread-search').value.trim().toLocaleLowerCase();
   const projects = state.projects[state.engine];
   const groups = new Map();
-  const ordered = state.archived ? state.threads : [...state.threads].sort((left, right) =>
-    Number(right.status === 'active') - Number(left.status === 'active') || right.updatedAt - left.updatedAt);
+  const ordered = [...state.threads].sort((left, right) =>
+    (state.archived ? 0 : Number(right.status === 'active') - Number(left.status === 'active')) ||
+    right.updatedAt - left.updatedAt || left.id.localeCompare(right.id));
   for (const thread of ordered) {
     const cwd = projectPath(thread.cwd);
     const project = thread.projectId ? projects.find(p => p.id === thread.projectId) :
@@ -288,43 +292,194 @@ function renderList() {
     }
     nodes.push(group);
   }
-  const empty = query ? '没有匹配的会话' : state.archived ? '暂无归档会话' :
+  const unfinished = !state.listLoaded || state.listCursor;
+  const empty = query ? (unfinished ? ($('list-error').textContent ? '搜索尚未完成，请重试加载。' : '正在查找历史会话…') : '没有匹配的会话') :
+    !state.listLoaded ? '正在加载会话…' : state.archived ? '暂无归档会话' :
     selectedAntigravity() ? '暂无 Antigravity 会话。在工作台打开一个项目会话。' : '暂无会话';
-  $('threads').replaceChildren(...(nodes.length ? nodes : [element('p', 'empty', empty)]));
+  scroller.replaceChildren(...(nodes.length ? nodes : [element('p', 'empty', empty)]), listPagination);
+  scroller.scrollTop = scrollTop;
+  if (anchor) {
+    const replacement = [...scroller.querySelectorAll('[data-thread-id], [data-project-key]')].find(node =>
+      anchor.dataset.threadId ? node.dataset.threadId === anchor.dataset.threadId : node.dataset.projectKey === anchor.dataset.projectKey);
+    if (replacement?.getClientRects().length) scroller.scrollTop += replacement.getBoundingClientRect().top - anchorTop;
+  }
   restoreFocus?.focus({ preventScroll: true });
+  renderListStatus();
 }
 
 let listPending = false;
-async function refreshList(background = false) {
-  if (background && listPending) return;
+let listRequest;
+let listLoadTimer;
+let searchTimer;
+const listCursors = new Set();
+
+function renderListStatus() {
+  const query = $('thread-search').value.trim();
+  const error = $('list-error').textContent;
+  const more = Boolean(state.listCursor) || !state.listLoaded || Boolean(error);
+  $('threads').setAttribute('aria-busy', String(listPending));
+  $('list-more').hidden = listPending || !more;
+  $('list-more').textContent = error ? '重试加载' : query ? '继续搜索' : '加载更多';
+  $('list-status').textContent = listPending ? (query ? '正在搜索历史会话…' : '正在加载会话…') :
+    error ? (query ? '搜索尚未完成' : '') : query && more ? '正在搜索历史会话…' :
+    !more && state.threads.length ? (query ? `已搜索 ${state.threads.length} 条会话` : '已显示全部会话') : '';
+}
+
+function cancelListRequest() {
+  if (listRequest) {
+    listRequest.controller.abort();
+    clearTimeout(listRequest.timer);
+    listRequest = null;
+  }
+  clearTimeout(listLoadTimer);
+  listPending = false;
+  state.refreshing++;
+}
+
+function beginListRequest() {
+  cancelListRequest();
+  const controller = new AbortController();
+  const request = { controller, seq: state.refreshing };
+  resetListTimeout(request);
+  listRequest = request;
   listPending = true;
-  const seq = ++state.refreshing;
-  const query = new URLSearchParams(state.archived ? { archived: '1' } : { limit: recentLimit.value });
+  $('list-error').textContent = '';
+  renderListStatus();
+  return request;
+}
+
+function resetListTimeout(request) {
+  clearTimeout(request.timer);
+  request.timer = setTimeout(() => request.controller.abort(new Error('加载会话超时，请重试。')), 20000);
+}
+
+function threadListPath(cursor) {
+  const query = new URLSearchParams({ paged: '1', limit: '50' });
+  if (state.archived) query.set('archived', '1');
   if (selectedAntigravity()) query.set('engine', state.engine);
-  const path = '/api/threads?' + query;
+  if (cursor) query.set('cursor', cursor);
+  return '/api/threads?' + query;
+}
+
+function nextListCursor(result, seen) {
+  const cursor = result.cursor ?? null;
+  if (cursor && (typeof cursor !== 'string' || seen.has(cursor))) throw new Error('会话分页没有前进，请刷新列表。');
+  if (cursor) seen.add(cursor);
+  return cursor;
+}
+
+function finishListRequest(request) {
+  clearTimeout(request.timer);
+  if (request.seq !== state.refreshing) return;
+  listRequest = null;
+  listPending = false;
+  renderListStatus();
+  scheduleListLoad();
+}
+
+function scheduleListLoad() {
+  clearTimeout(listLoadTimer);
+  listLoadTimer = setTimeout(() => {
+    if (document.hidden || $('app').hidden || listPending || !state.listCursor || $('list-error').textContent) return;
+    const searching = Boolean($('thread-search').value.trim());
+    const scroller = $('threads');
+    const visible = scroller.getClientRects().length &&
+      listPagination.getBoundingClientRect().top < scroller.getBoundingClientRect().bottom + 100;
+    if (searching || visible) void loadMoreThreads().catch(() => {});
+  }, 50);
+}
+
+async function refreshList(background = false, full = false) {
+  if (background && (listPending || $('thread-search').value.trim())) return;
+  const request = beginListRequest();
+  const { seq, controller } = request;
+  const previous = new Map(state.threads.map(thread => [thread.id, thread]));
+  const seen = new Set();
+  const entries = new Map();
+  let cursor = null;
+  let boundary = null;
+  let headBoundary = null;
   try {
     const engine = state.engine;
     const [result, catalog] = await Promise.all([
-      api(path),
-      background && state.projects[engine].length ? null : api(projectsPath(engine)).catch(() => null),
+      api(threadListPath(), undefined, controller.signal),
+      background && state.projects[engine].length ? null : api(projectsPath(engine), undefined, controller.signal).catch(() => null),
     ]);
     if (seq !== state.refreshing) return;
-    const projectsChanged = catalog && JSON.stringify(catalog.projects) !== JSON.stringify(state.projects[engine]);
+    let page = result;
+    do {
+      for (const thread of page.threads) entries.set(thread.id, thread);
+      cursor = nextListCursor(page, seen);
+      if (Number.isFinite(page.boundaryUpdatedAt)) boundary = page.boundaryUpdatedAt;
+      headBoundary ??= boundary;
+      // Cross the previous head's timestamp, including ties. An old draft or a
+      // recently updated thread at the top cannot hide intervening new threads.
+      const bridgeNewThreads = state.listLoaded && state.listHeadBoundary !== null &&
+        (boundary === null || boundary >= state.listHeadBoundary);
+      const rebuildLoaded = full && (!state.listCursor || entries.size < previous.size);
+      if (!cursor || !(full ? rebuildLoaded : bridgeNewThreads)) break;
+      resetListTimeout(request);
+      page = await api(threadListPath(cursor), undefined, controller.signal);
+      if (seq !== state.refreshing) return;
+    } while (cursor);
     if (catalog) state.projects[engine] = catalog.projects;
     state.workspace = result.workspace;
     $('list-error').textContent = '';
-    if (background && !projectsChanged && JSON.stringify(state.threads) === JSON.stringify(result.threads)) return;
-    state.threads = result.threads;
+    if (!full && state.listLoaded && cursor && boundary !== null && state.listTailBoundary !== null && boundary > state.listTailBoundary) {
+      // Replace the refreshed range so externally archived/deleted rows vanish;
+      // keep older pages and their continuation when they are beyond this range.
+      const older = new Map([...previous].filter(([, thread]) => thread.updatedAt <= boundary));
+      for (const [id, thread] of entries) older.set(id, thread);
+      state.threads = [...older.values()];
+    } else {
+      state.threads = [...entries.values()];
+      state.listCursor = cursor;
+      state.listTailBoundary = boundary;
+      listCursors.clear();
+      for (const value of seen) listCursors.add(value);
+    }
+    state.listHeadBoundary = headBoundary;
+    state.listLoaded = true;
     renderList();
   } catch (error) {
-    if (seq === state.refreshing) $('list-error').textContent = error.message;
+    if (seq !== state.refreshing || error.name === 'AbortError') return;
+    $('list-error').textContent = error.message;
+    renderList();
     throw error;
   } finally {
-    if (seq === state.refreshing) listPending = false;
+    finishListRequest(request);
+  }
+}
+
+async function loadMoreThreads() {
+  if (listPending || !state.listCursor) return;
+  const cursor = state.listCursor;
+  const request = beginListRequest();
+  try {
+    const result = await api(threadListPath(cursor), undefined, request.controller.signal);
+    if (request.seq !== state.refreshing) return;
+    const next = nextListCursor(result, listCursors);
+    const entries = new Map(state.threads.map(thread => [thread.id, thread]));
+    for (const thread of result.threads) entries.set(thread.id, thread);
+    state.threads = [...entries.values()];
+    state.listCursor = next;
+    if (Number.isFinite(result.boundaryUpdatedAt)) {
+      state.listTailBoundary = result.boundaryUpdatedAt;
+      state.listHeadBoundary ??= result.boundaryUpdatedAt;
+    }
+    renderList();
+  } catch (error) {
+    if (request.seq !== state.refreshing || error.name === 'AbortError') return;
+    $('list-error').textContent = error.message;
+    renderList();
+    throw error;
+  } finally {
+    finishListRequest(request);
   }
 }
 
 function showGate() {
+  cancelListRequest();
   clearTimeout(connectionRetry);
   connectionRetry = undefined;
   clearImageCache();
@@ -1008,7 +1163,9 @@ function updateListControls() {
   $('codex-filters').hidden = antigravity;
   $('recent').setAttribute('aria-pressed', String(!state.archived));
   $('archived').setAttribute('aria-pressed', String(state.archived));
-  recentLimit.hidden = state.archived;
+  const searchLabel = state.archived ? '搜索全部归档会话' : antigravity ? '搜索全部 Antigravity 会话' : '搜索全部最近会话';
+  $('thread-search').placeholder = searchLabel;
+  $('thread-search').setAttribute('aria-label', searchLabel);
   $('codex-blank').hidden = antigravity;
   $('agy-blank').hidden = !antigravity;
 }
@@ -1016,9 +1173,15 @@ function updateListControls() {
 function selectList(engine, archived) {
   const engineChanged = state.engine !== engine;
   if (engineChanged || state.archived !== archived) {
-    state.refreshing++;
-    listPending = false;
+    cancelListRequest();
+    clearTimeout(searchTimer);
     state.threads = [];
+    state.listCursor = null;
+    state.listLoaded = false;
+    state.listHeadBoundary = null;
+    state.listTailBoundary = null;
+    listCursors.clear();
+    $('threads').scrollTop = 0;
     $('list-error').textContent = '';
   }
   if (engineChanged) {
@@ -1069,7 +1232,27 @@ $('threads').addEventListener('click', (event) => {
   const thread = state.threads.find((entry) => entry.id === id);
   if (thread) void openThread(thread);
 });
-$('thread-search').addEventListener('input', renderList);
+$('thread-search').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  cancelListRequest();
+  renderList();
+  searchTimer = setTimeout(() => {
+    if (!state.listLoaded) void refreshList().catch(() => {});
+    else scheduleListLoad();
+  }, 180);
+});
+$('list-more').addEventListener('click', () => {
+  if (state.listCursor) void loadMoreThreads().catch(() => {});
+  else void refreshList().catch(() => {});
+});
+$('threads').addEventListener('scroll', scheduleListLoad, { passive: true });
+$('threads').addEventListener('toggle', scheduleListLoad, true);
+window.addEventListener('resize', scheduleListLoad);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleListLoad(); });
+if (typeof IntersectionObserver === 'function') {
+  const observer = new IntersectionObserver(scheduleListLoad, { root: $('threads'), rootMargin: '100px' });
+  observer.observe(listPagination);
+}
 function restoreRoute(refresh = false) {
   const engine = engineForLocation();
   const archived = engine === 'codex' && Boolean(history.state?.archived);
@@ -1103,10 +1286,6 @@ for (const tab of ['recent', 'archived']) {
     if (!selectedAntigravity()) void switchList('codex', tab === 'archived').catch(() => {});
   });
 }
-recentLimit.addEventListener('change', () => {
-  try { localStorage.setItem(recentLimitPreference, recentLimit.value); } catch {}
-  void refreshList().catch(() => {});
-});
 let refreshFeedbackTimer;
 $('refresh').addEventListener('click', async (event) => {
   const button = event.currentTarget;
@@ -1117,7 +1296,7 @@ $('refresh').addEventListener('click', async (event) => {
   feedback.textContent = '正在刷新…';
 
   const selection = state.selection;
-  const list = refreshList();
+  const list = refreshList(false, true);
   const sequence = state.refreshing;
   let chat;
   if (state.selected && !state.chatLoading) {
@@ -1276,6 +1455,8 @@ $('manage-form').addEventListener('submit', (event) => {
     const id = state.selected.id;
     const name = $('name').value.trim();
     await api(threadPath(id, 'rename'), { name });
+    const entry = state.threads.find(thread => thread.id === id);
+    if (entry) entry.title = name;
     if (state.selected?.id === id) {
       state.selected.title = name;
       renderChat();
@@ -1287,7 +1468,9 @@ $('manage-form').addEventListener('submit', (event) => {
 $('archive-action').addEventListener('click', () => {
   if (!state.selected || selectedAntigravity()) return;
   void during($('manage-form'), async () => {
-    await api(threadPath(state.selected.id, selectedArchived() ? 'restore' : 'archive'), {});
+    const id = state.selected.id;
+    await api(threadPath(id, selectedArchived() ? 'restore' : 'archive'), {});
+    state.threads = state.threads.filter(thread => thread.id !== id);
     $('manage-dialog').close();
     backToList();
   }, 'manage-error');
@@ -1460,6 +1643,8 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 window.addEventListener('pagehide', () => {
+  cancelListRequest();
+  clearTimeout(searchTimer);
   if (!presenceTimer) return;
   clearInterval(presenceTimer);
   presenceTimer = undefined;
@@ -1467,7 +1652,12 @@ window.addEventListener('pagehide', () => {
     { type: 'application/json' });
   navigator.sendBeacon('./api/presence', payload);
 });
-window.addEventListener('pageshow', startPresence);
+window.addEventListener('pageshow', () => {
+  startPresence();
+  if ($('app').hidden || listPending) return;
+  if (!state.listLoaded) void refreshList().catch(() => {});
+  else scheduleListLoad();
+});
 
 setInterval(() => {
   if (!document.hidden && !$('app').hidden && !state.selected && !state.archived) {
