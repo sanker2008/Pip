@@ -6,14 +6,13 @@ if (Test-Path -LiteralPath $root) { throw 'Run the install smoke test on a clean
 $installer = Start-Process -FilePath (Join-Path $repo 'dist/Pip-Setup.exe') -ArgumentList '/quiet' -Wait -PassThru
 if ($installer.ExitCode) { throw "Installer exited $($installer.ExitCode)." }
 if (!(Test-Path (Join-Path $root 'desktop/session.mjs'))) { throw 'Native session helper missing from installer.' }
-if (!(Test-Path (Join-Path $root 'scripts/import-link.mjs'))) { throw 'Migration helper missing from installer.' }
 $codexRoot = Join-Path $env:RUNNER_TEMP 'pip-codex'
 & npm.cmd install --prefix $codexRoot --no-audit --no-fund @openai/codex
 if ($LASTEXITCODE) { throw 'Codex CLI installation failed.' }
 $cli = Get-ChildItem (Join-Path $codexRoot 'node_modules') -Recurse -Filter 'codex.exe' -File |
     Where-Object { $_.FullName -notmatch 'aarch64' } | Select-Object -First 1
 if (!$cli) { throw 'Could not locate installed Windows Codex CLI.' }
-$env:CODEX_LINK_EXECUTABLE = $cli.FullName
+$env:PIP_CODEX_EXECUTABLE = $cli.FullName
 # CI enables the accessibility tree for both the WebView document and native chrome.
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 function Has-WebView {

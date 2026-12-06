@@ -61,7 +61,7 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   const env = { ...process.env, PIP_RUNTIME_DIR:dir, NODE_EXTRA_CA_CERTS:cert };
   await writeFile(join(dir,'settings.json'), JSON.stringify({ relayOrigin:origin }));
   children.push(spawn(process.execPath,['relay/server.mjs'],{ stdio:'ignore', env:{ ...env,
-    PORT:String(relayPort), CLINK_PUBLIC_ORIGIN:origin, CLINK_COOKIE_KEY:randomBytes(32).toString('hex') } }));
+    PORT:String(relayPort), PIP_RELAY_ORIGIN:origin, PIP_RELAY_COOKIE_KEY:randomBytes(32).toString('hex') } }));
   children.push(spawn(process.execPath,['--import','./tests/fixtures/tail-network.mjs','server.mjs','--workspace',dir,'--port',String(webPort),'--codex',join(dir,'offline-codex')],{env,stdio:'ignore'}));
   const manager = new URL((await waitFor(async () => JSON.parse(await readFile(join(dir,'manager-' + webPort + '.json'))))).url);
   const manage = async path => {
@@ -94,7 +94,7 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   const desktopToken = execFileSync(process.execPath, ['desktop/session.mjs', String(webPort)], { env, encoding: 'utf8' }).trim();
   async function toggleTail(action) {
     const response = await fetch(base + '/api/local-settings/tailscale/' + action, {
-      method: 'POST', headers: { origin: base, cookie: 'codex_lan=' + desktopToken },
+      method: 'POST', headers: { origin: base, cookie: 'pip_session=' + desktopToken },
     });
     assert.equal(response.status, 200);
     return response.json();

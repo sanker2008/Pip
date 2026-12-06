@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="light dark">
   <script src="./theme.js"></script>
   <title>工作台 · Pip</title>
-  <link rel="icon" href="./codex-link.png" type="image/png">
+  <link rel="icon" href="./pip.png" type="image/png">
   <link rel="stylesheet" href="./workspace.css">
   <link rel="stylesheet" href="./pip.css">
   <link rel="stylesheet" href="./cave-workbench.css">
@@ -45,8 +45,9 @@
             <header id="inspector-heading"></header>
             <div id="inspector-body"></div>
           </aside>
-          <aside id="workbench-aside" aria-label="工作动态与快捷入口" hidden></aside>
+          <aside id="workbench-aside" aria-label="任务与动态" hidden></aside>
         </div>
+        <button id="drawer-toggle" type="button" class="cave-drawer-toggle" data-action="drawer-toggle" aria-controls="workbench-aside" aria-expanded="false" aria-label="展开任务抽屉" title="任务与已完成" hidden></button>
         <section id="talent-market" aria-label="可选外观" hidden></section>
       </div>
       <section id="settings" class="settings-page" hidden>
@@ -55,6 +56,7 @@
           <a href="#settings" data-settings="general">常规</a>
           <a href="#settings/connection" data-settings="connection">连接</a>
           <a href="#settings/devices" data-settings="devices">远程设备</a>
+          <a href="#settings/sync" data-settings="sync">Bot 同步</a>
         </nav>
         <div id="settings-general">
         <section class="settings-section">
@@ -170,12 +172,55 @@
             <p id="devices-empty" hidden>还没有授权设备。</p>
           </section>
         </div>
+        <div id="settings-sync" hidden>
+          <section class="settings-section" aria-labelledby="sync-title">
+            <header>
+              <h2 id="sync-title">Bot 同步</h2>
+              <p>通过自建中继端到端加密同步 Bot 身份、勾选技能和通用记忆；不同步本地项目、对话和运行记录。</p>
+              <p id="sync-status" role="status"></p>
+            </header>
+            <div id="sync-no-relay" hidden>
+              <p class="sub">开启 Bot 同步前，请先配置自建 HTTPS 中继地址。</p>
+              <div class="actions"><a class="button" href="#settings/connection">配置中继</a></div>
+            </div>
+            <div id="sync-setup" hidden>
+              <div class="actions">
+                <button id="sync-create" class="primary" type="button">创建新同步组</button>
+              </div>
+              <form id="sync-join-form" class="sync-join-form" autocomplete="off">
+                <label class="field"><span>加入已有同步组</span><input id="sync-join-key" name="key" placeholder="粘贴 pip-sync-v1-… 同步密钥" maxlength="128" spellcheck="false" required></label>
+                <button id="sync-join-submit" type="submit">加入并同步</button>
+              </form>
+            </div>
+            <div id="sync-active" hidden>
+              <dl id="sync-meta" class="sync-meta"></dl>
+              <div class="actions">
+                <button id="sync-now" class="primary" type="button">立即同步</button>
+                <button id="sync-reveal-key" type="button">显示同步密钥</button>
+                <button id="sync-copy-key" type="button">复制同步密钥</button>
+                <button id="sync-disable-ask" type="button">停用同步</button>
+              </div>
+              <div id="sync-key-box" class="inline-confirm" hidden>
+                <code id="sync-key-value" class="sync-key-code"></code>
+                <small>在另一台电脑的「Bot 同步」中粘贴此密钥即可加入同一同步组。请妥善保管，中继不保存明文。</small>
+              </div>
+              <div id="sync-confirm-disable" class="inline-confirm" hidden>
+                <p>停用后本机保留所有已有伙伴和记忆，仅停止与中继同步。</p>
+                <div class="actions">
+                  <button id="sync-disable-cancel" type="button">取消</button>
+                  <button id="sync-disable-confirm" class="danger" type="button">确认停用</button>
+                </div>
+              </div>
+            </div>
+            <p id="sync-feedback" role="status"></p>
+          </section>
+        </div>
       </section>
     </main>
   </div>
   <main id="gate" class="gate">
     <div class="gate-card">
-      <div class="workspace-brand"><img src="./codex-link.png" width="36" height="36" alt="">Pip</div>
+      <div class="workspace-brand"><img src="./pip.png" width="36" height="36" alt="">Pip</div>
       <h1 id="gate-title">连接工作台</h1>
       <p id="gate-description">正在连接本机服务…</p>
       <form id="pair" hidden>

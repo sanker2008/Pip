@@ -9,7 +9,7 @@ export async function control(action, port, address) {
   const body = JSON.stringify({ action, address });
   return new Promise((resolve, reject) => {
     const req = request({ socketPath: serviceSocket(port), path: '/_control', method: 'POST',
-      headers: { 'X-Codex-Link-Control': token, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+      headers: { 'X-Pip-Control': token, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
     }, res => {
       let text = '';
       res.setEncoding('utf8').on('data', chunk => { text += chunk; });
@@ -37,8 +37,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.stdout.write(url);
     } else {
       const { cookie } = await control('desktop-session', port);
-      if (!/^codex_lan=[a-f0-9]{64};/.test(cookie)) throw Error('本机会话无效。');
-      process.stdout.write(cookie.split(';')[0].slice('codex_lan='.length));
+      if (!/^pip_session=[a-f0-9]{64};/.test(cookie)) throw Error('本机会话无效。');
+      process.stdout.write(cookie.split(';')[0].slice('pip_session='.length));
     }
   } catch (err) { console.error(err.message); process.exitCode = 1; }
 }

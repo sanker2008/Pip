@@ -93,8 +93,37 @@ export function createForms(ctx) {
     });
     return node;
   }
-  function avatarFields(bot) {
+  function avatarFields(bot, { wizard = false, draftName = '' } = {}) {
     const background = avatarBackground(bot?.avatarBackground);
+    if (wizard) {
+      const swatches = [
+        '<button type="button" class="bot-bg-swatch bot-bg-default" data-avatar-color="" aria-pressed="false" aria-label="默认背景" title="默认背景"></button>',
+        ...avatarBackgrounds.map(({ id, name }) =>
+          '<button type="button" class="bot-bg-swatch" data-avatar-color="' + id + '" aria-pressed="false" aria-label="' + html(name) + '" title="' + html(name) + '"></button>'),
+        ...avatarBackgroundPresets.map(({ name, color }) =>
+          '<button type="button" class="bot-bg-swatch" data-avatar-color="' + color + '" aria-pressed="false" aria-label="' + html(name) + '" title="' + html(name) + '"></button>'),
+      ].join('');
+      const monsterIcons = avatarPresets.map(({ name, path }) =>
+        '<button type="button" class="avatar-preset" aria-pressed="false" aria-label="' + html(name) + '" title="' + html(name) + '"><img src="./' +
+        path + '" alt="" width="44" height="44" loading="lazy"></button>').join('');
+      return '<fieldset class="bot-avatar-fields bot-avatar-fields-wizard">' +
+        '<input class="bot-wizard-name" name="name" value="' + html(draftName) + '" maxlength="100" autofocus placeholder="伙伴名称" aria-label="伙伴名称">' +
+        '<div class="bot-identity-row">' +
+          '<div class="bot-avatar-slot">' +
+            '<button type="button" class="bot-avatar-preview-btn" data-avatar-choose aria-label="上传自定义头像" title="点击上传自定义头像">' + botAvatar(bot) + '</button>' +
+            '<button type="button" class="bot-avatar-clear" data-avatar-remove aria-label="移除头像" title="移除头像" hidden>×</button>' +
+            '<input type="file" name="avatarFile" accept="image/jpeg,image/png,image/webp" hidden>' +
+          '</div>' +
+          '<div class="avatar-presets bot-monster-scroll" role="group" aria-label="选择小怪兽">' + monsterIcons + '</div>' +
+          '<div class="avatar-background-picker bot-bg-scroll" role="group" aria-label="背景颜色">' + swatches +
+            input('avatarBackground', background, 'type="hidden"') +
+          '</div>' +
+          '<label class="bot-custom-color" data-custom-color aria-label="自定义颜色" title="自定义颜色">' +
+            '<input type="color" name="avatarColorPicker" value="' + (background.startsWith('#') ? background : '#4e6341') + '">' +
+          '</label>' +
+        '</div>' +
+        '<p class="error" data-avatar-error role="alert"></p></fieldset>';
+    }
     const gradients = avatarBackgrounds.map(({id, name}) =>
       '<button type="button" class="avatar-color-preset" data-avatar-color="' + id + '" aria-pressed="false" title="' +
       html(name + ' · 渐变') + '"><i aria-hidden="true"></i><span>' + html(name) + '</span></button>').join('');
@@ -109,10 +138,9 @@ export function createForms(ctx) {
       (bot?.avatarUrl ? '更换图片' : '选择图片') + '</button><button type="button" class="compact" data-avatar-remove' +
       (bot?.avatarUrl ? '' : ' hidden') + '>移除头像</button></div>' +
       '<input type="file" name="avatarFile" accept="image/jpeg,image/png,image/webp" hidden>' +
-      '<small>JPG、PNG 或 WebP，最大 3 MB</small>' +
-      (!bot ? '<small>未设置头像时，保存后会自动分配一个预设头像。</small>' : '') + '</div></div>' +
-      '<details><summary>角色预设头像</summary><div class="avatar-presets">' + presets +
-      '</div></details><div class="avatar-background-picker" role="group" aria-labelledby="avatar-background-label" aria-describedby="avatar-background-help">' +
+      '<small>JPG、PNG 或 WebP，最大 3 MB</small></div></div>' +
+      '<details><summary>角色预设头像</summary><div class="avatar-presets">' + presets + '</div></details>' +
+      '<div class="avatar-background-picker" role="group" aria-labelledby="avatar-background-label" aria-describedby="avatar-background-help">' +
       '<strong id="avatar-background-label">头像背景色</strong><small id="avatar-background-help">选择渐变或常见平台配色，也可以按喜好自由搭配。</small>' +
       '<div class="avatar-color-presets">' + gradients + colors + '</div><div class="avatar-color-custom">' +
       '<button type="button" class="compact" data-avatar-color="" aria-pressed="false">默认背景</button>' +
@@ -123,39 +151,65 @@ export function createForms(ctx) {
       '<small data-avatar-color-status role="status"></small><small>图片自带背景时，所选颜色会显示在头像外圈。</small></div>' +
       '<p class="error" data-avatar-error role="alert"></p></fieldset>';
   }
-  function prepareAvatar(node, onChange, initialBackground, preset) {
+  function prepareAvatar(node, onChange, initialBackground, preset, onPresetPick, wizard = false) {
     const fields = node.querySelector('.bot-avatar-fields');
-    const preview = fields.querySelector('img');
+    const preview = fields.querySelector('.bot-avatar img');
     const choose = fields.querySelector('[data-avatar-choose]');
     const remove = fields.querySelector('[data-avatar-remove]');
     const error = fields.querySelector('[data-avatar-error]');
     const picker = node.elements.avatarFile;
-    const submit = node.querySelector('button[type="submit"]');
+    const submits = [...node.querySelectorAll('button[type="submit"]')];
     const backgroundInput = node.elements.avatarBackground;
     const colorInput = node.elements.avatarBackgroundHex;
     const colorPicker = node.elements.avatarColorPicker;
-    const colorButtons = fields.querySelectorAll('[data-avatar-color]');
+    const customSwatch = fields.querySelector('[data-custom-color]');
+    const statusEl = fields.querySelector('[data-avatar-color-status]');
+    const colorButtons = [...fields.querySelectorAll('[data-avatar-color]')];
     for (const button of colorButtons) {
-      if (button.dataset.avatarColor) button.querySelector('i').style.background = avatarBackgroundStyle(button.dataset.avatarColor);
+      if (button.dataset.avatarColor) {
+        (button.querySelector('i') || button).style.background = avatarBackgroundStyle(button.dataset.avatarColor);
+      }
     }
     const updateBackground = value => {
       const color = avatarBackground(value);
-      const gradient = avatarBackgrounds.find(preset => preset.id === color);
+      const gradient = avatarBackgrounds.find(item => item.id === color);
       backgroundInput.value = color;
-      colorInput.value = color.startsWith('#') ? color : '';
+      if (colorInput) colorInput.value = color.startsWith('#') ? color : '';
       colorPicker.value = color.startsWith('#') ? color : gradient?.colors[0] || '#07c160';
       setAvatarBackground(preview.parentElement, color);
-      for (const button of colorButtons) button.setAttribute('aria-pressed', String(button.dataset.avatarColor === color));
-      const preset = avatarBackgroundPresets.find(preset => preset.color === color);
-      fields.querySelector('[data-avatar-color-status]').textContent = color ?
-        (gradient ? gradient.name + ' · 渐变' : (preset?.name || '自定义颜色') + ' · ' + color.toUpperCase()) : '使用默认背景';
+      let matchedPreset = false;
+      for (const button of colorButtons) {
+        const hit = button.dataset.avatarColor === color;
+        button.setAttribute('aria-pressed', String(hit));
+        if (hit) matchedPreset = true;
+      }
+      if (customSwatch) {
+        if (color.startsWith('#') && !matchedPreset) {
+          customSwatch.style.background = color;
+          customSwatch.dataset.active = 'true';
+        } else {
+          customSwatch.style.removeProperty('background');
+          customSwatch.dataset.active = 'false';
+        }
+      }
+      if (statusEl) {
+        const presetColor = avatarBackgroundPresets.find(item => item.color === color);
+        statusEl.textContent = color ?
+          (gradient ? gradient.name + ' · 渐变' : (presetColor?.name || '自定义颜色') + ' · ' + color.toUpperCase()) : '使用默认背景';
+      }
     };
     fields.querySelector('.avatar-background-picker').addEventListener('click', event => {
       const button = event.target.closest('[data-avatar-color]');
       if (button && !fields.disabled) updateBackground(button.dataset.avatarColor);
     });
-    colorPicker.addEventListener('input', () => updateBackground(colorPicker.value));
-    colorInput.addEventListener('input', () => {
+    colorPicker.addEventListener('input', () => {
+      updateBackground(colorPicker.value);
+      if (customSwatch) {
+        customSwatch.style.background = colorPicker.value;
+        customSwatch.dataset.active = 'true';
+      }
+    });
+    colorInput?.addEventListener('input', () => {
       if (!colorInput.value || avatarBackground(colorInput.value)) updateBackground(colorInput.value);
     });
     updateBackground(initialBackground);
@@ -167,7 +221,8 @@ export function createForms(ctx) {
       if (value) preview.src = selected ? './' + value : value;
       else if (preview.dataset.fallback) preview.src = preview.dataset.fallback;
       else preview.removeAttribute('src');
-      choose.textContent = value ? '更换图片' : '选择图片';
+      if (wizard) choose.title = value ? '更换自定义头像' : '点击上传自定义头像';
+      else choose.textContent = value ? '更换图片' : '选择图片';
       remove.hidden = !value;
       onChange(value);
     };
@@ -182,6 +237,7 @@ export function createForms(ctx) {
       error.textContent = '';
       const index = Array.from(fields.querySelectorAll('.avatar-preset')).indexOf(button);
       change(avatarPresets[index].path, button);
+      onPresetPick?.(avatarPresets[index]);
     });
     remove.addEventListener('click',() => {
       error.textContent = '';
@@ -197,8 +253,9 @@ export function createForms(ctx) {
         error.textContent = '请选择不超过 3 MB 的 JPG、PNG 或 WebP 图片。';
         return;
       }
-      fields.disabled = submit.disabled = true;
-      choose.textContent = '正在读取…';
+      fields.disabled = true;
+      for (const btn of submits) btn.disabled = true;
+      if (!wizard) choose.textContent = '正在读取…';
       try {
         const src = await new Promise((resolve,reject) => {
           const reader = new FileReader();
@@ -213,24 +270,25 @@ export function createForms(ctx) {
       } catch {
         error.textContent = '无法读取图片，请选择其他图片。';
       } finally {
-        fields.disabled = submit.disabled = false;
-        choose.textContent = remove.hidden ? '选择图片' : '更换图片';
+        fields.disabled = false;
+        for (const btn of submits) btn.disabled = false;
+        if (!wizard) choose.textContent = remove.hidden ? '选择图片' : '更换图片';
       }
     });
     return fields;
   }
+  const rolePresets = [
+    { id: 'writer', label: '编剧', instructions: '根据项目中的人物设定和已有剧情撰写剧本，保持角色和情节连贯，按集整理分场稿。', skills: [] },
+    { id: 'artist', label: '美术', instructions: '根据定稿剧本和角色参考图制作场景与角色资产，保持风格一致，并按集整理产出。', skills: ['newapi-imagegen'] },
+    { id: 'general', label: '通用助手', instructions: '根据安排完成工作，并汇报进展和结果。', skills: [] },
+  ];
   function openBot(bot=null, template={}, recruited=null) {
     const draft = bot || template;
+    const wizard = !bot;
     const initialEngine = engineOf(draft);
     const selected = new Set(draft.skills || []);
     let avatar;
-    const node = form(bot ? '编辑伙伴' : recruited ? '招募小怪兽' : '添加伙伴',
-      field('名称',input('name',draft.name,'required maxlength="100" autofocus placeholder="例如，编剧"')) +
-      avatarFields(bot) +
-      field('执行引擎','<select name="engine"' + (bot ? ' disabled' : '') + '>' +
-        option('codex','Codex') + option('antigravity','Antigravity') + '</select>') +
-      field('工作说明',text('instructions',draft.instructions,'rows="4" required maxlength="24000" placeholder="这位伙伴负责什么？交付什么结果？"')) +
-      '<p class="sub" data-agy-settings hidden>模型在会话内选择，技能沿用本机 Antigravity 配置。请先在运行 Pip 的电脑上安装并登录 Antigravity CLI。</p>' +
+    const skillsAndModel = '<p class="sub" data-agy-settings hidden>模型在会话内选择，技能沿用本机 Antigravity 配置。请先在运行 Pip 的电脑上安装并登录 Antigravity CLI。</p>' +
       '<div class="form" data-codex-settings>' +
       field('模型',input('model',draft.model,'list="model-options" maxlength="200" placeholder="使用默认模型"') +
         '<datalist id="model-options"></datalist>') +
@@ -239,63 +297,188 @@ export function createForms(ctx) {
         '<p class="sub" data-skill-count role="status"></p><div class="skill-options" data-skill-options></div>' +
         '<small data-catalog-note></small><details><summary>手动添加技能</summary>' +
         '<div class="actions">' + field('技能名称',input('skill-name','','maxlength="200"')) +
-        '<button type="button" data-skill-add>添加</button></div></details></fieldset></div>',
-      buttons(recruited ? '入职并安排工位' : '保存伙伴',bot ? action('删除伙伴','bot-delete',bot.id,'danger') : ''),
+        '<button type="button" data-skill-add>添加</button></div></details></fieldset></div>';
+    const fieldsMarkup = wizard
+      ? '<span class="bot-wizard-bg-mark" aria-hidden="true">Add</span>' +
+        '<nav class="bot-stepper" aria-label="添加伙伴步骤">' +
+          [['0', '1', '形象'], ['1', '2', '职责'], ['2', '3', '能力']].map(([idx, num, label]) =>
+            '<button type="button" class="bot-step" data-step="' + idx + '" aria-current="false"><b>' + num + '</b><span>' + label + '</span></button>'
+          ).join('<span class="bot-step-arrow" aria-hidden="true">→</span>') +
+        '</nav>' +
+        '<section class="bot-step-pane" data-step-pane="0">' + avatarFields(null, { wizard: true, draftName: draft.name }) + '</section>' +
+        '<section class="bot-step-pane" data-step-pane="1" hidden>' +
+          '<div class="bot-role-presets" role="group" aria-label="快速角色模板">' +
+          rolePresets.map(item => '<button type="button" class="compact" data-role-preset="' + item.id + '" aria-pressed="false">' + html(item.label) + '</button>').join('') +
+          '</div>' +
+          '<textarea class="bot-wizard-textarea" name="instructions" rows="6" maxlength="24000" placeholder="这位伙伴负责什么？交付什么结果？" aria-label="工作说明">' +
+          html(draft.instructions) + '</textarea>' +
+        '</section>' +
+        '<section class="bot-step-pane" data-step-pane="2" hidden>' +
+          '<div class="bot-engine-row">' +
+            '<div class="bot-engine-seg" role="group" aria-label="执行引擎">' +
+              '<label class="bot-engine-opt"><input type="radio" name="engine" value="codex"><span>Codex</span></label>' +
+              '<label class="bot-engine-opt"><input type="radio" name="engine" value="antigravity"><span>Antigravity</span></label>' +
+            '</div>' +
+            '<input class="bot-model-input" data-codex-model name="model" value="' + html(draft.model) + '" list="model-options" maxlength="200" placeholder="默认模型" aria-label="模型">' +
+            '<datalist id="model-options"></datalist>' +
+          '</div>' +
+          '<div class="bot-agy-note" data-agy-settings hidden>使用本机 Antigravity 配置</div>' +
+          '<div class="bot-skills-studio" data-codex-settings>' +
+            '<div class="bot-skill-bar">' +
+              '<input class="bot-skill-search" name="skill-filter" type="text" autocomplete="off" maxlength="200" placeholder="搜索或回车添加技能" aria-label="搜索或添加技能">' +
+              '<span class="bot-skill-badge" data-skill-count hidden></span>' +
+              '<button type="button" class="bot-skill-add-btn" data-skill-add aria-label="添加技能" title="添加技能" hidden>＋</button>' +
+            '</div>' +
+            '<div class="bot-skill-wall" data-skill-options role="group" aria-label="技能"></div>' +
+            '<small class="bot-catalog-note" data-catalog-note></small>' +
+          '</div>' +
+        '</section>'
+      : field('名称',input('name',draft.name,'required maxlength="100" autofocus placeholder="例如，编剧"')) +
+        avatarFields(bot) +
+        field('执行引擎','<select name="engine" disabled>' +
+          option('codex','Codex') + option('antigravity','Antigravity') + '</select>') +
+        field('工作说明',text('instructions',draft.instructions,'rows="4" required maxlength="24000" placeholder="这位伙伴负责什么？交付什么结果？"')) +
+        skillsAndModel;
+    const footerMarkup = wizard
+      ? '<div class="foot-wizard">' +
+          '<button type="button" class="foot-back" data-wizard-prev hidden>上一步</button>' +
+          '<button type="button" data-action="close" data-wizard-cancel>取消</button>' +
+          '<button type="submit" data-wizard-quick hidden>' + (recruited ? '直接入职' : '直接创建') + '</button>' +
+          '<button type="button" class="primary" data-wizard-next>下一步</button>' +
+          '<button type="submit" class="primary" data-wizard-submit hidden>' + (recruited ? '入职并安排工位' : '安排工位') + '</button>' +
+        '</div>'
+      : buttons('保存伙伴', action('删除伙伴','bot-delete',bot.id,'danger'));
+    let goTo;
+    const node = form(bot ? '编辑伙伴' : recruited ? '招募小怪兽' : '添加伙伴',
+      fieldsMarkup,
+      footerMarkup,
       async values => {
+        const name = values.get('name').trim();
+        const instructions = values.get('instructions').trim();
+        if (wizard) {
+          if (!name) {
+            goTo?.(0);
+            node.elements.name.focus();
+            throw new Error('请填写伙伴名称。');
+          }
+          if (!instructions) {
+            goTo?.(1);
+            node.elements.instructions.focus();
+            throw new Error('请填写工作说明。');
+          }
+        }
         const engine = node.elements.engine.value;
         const codex = engine === 'codex';
         avatarEditor.disabled = true;
         try {
           const saved = await api(bot ? idPath('bots',bot.id) : wb + '/bots',bot ? 'PATCH':'POST',
-            {name:values.get('name').trim(),instructions:values.get('instructions').trim(),engine,
+            {name,instructions,engine,
               model:codex ? values.get('model').trim() : '',skills:codex ? [...selected] : [],avatar,
               avatarBackground:values.get('avatarBackground') || null});
-          if (recruited) return () => { ctx.showStation(saved.id); toast(saved.name + ' 已入职'); };
+          if (wizard) return () => { ctx.showStation(saved.id); toast(saved.name + ' 已入职'); };
           return () => { location.hash = 'bot/' + encodeURIComponent(saved.id); toast('伙伴已保存'); };
         } finally {
           avatarEditor.disabled = false;
         }
       });
+    if (wizard) node.noValidate = true;
+    const nameInput = node.elements.name;
+    const instructionsInput = node.elements.instructions;
+    let autoName = recruited ? recruited.name : '';
     const initialBackground = bot ? bot.avatarBackground || '' : avatarBackgrounds[Math.floor(Math.random() * avatarBackgrounds.length)].id;
-    const avatarEditor = prepareAvatar(node,value => { avatar = value; }, initialBackground, recruited);
+    const avatarEditor = prepareAvatar(node, value => { avatar = value; }, initialBackground, recruited, picked => {
+      if (wizard && (!nameInput.value.trim() || nameInput.value.trim() === autoName)) {
+        nameInput.value = picked.name;
+        autoName = picked.name;
+      }
+    }, wizard);
     node.elements.engine.value = initialEngine;
     const filter = node.elements['skill-filter'];
     const manual = node.elements['skill-name'];
     const list = node.querySelector('[data-skill-options]');
     const count = node.querySelector('[data-skill-count]');
+    const addBtn = node.querySelector('[data-skill-add]');
     const extra = new Set(selected);
-    const updateCount = () => { count.textContent = '已选 ' + selected.size + ' 项'; };
+    const updateCount = () => {
+      if (wizard) {
+        count.textContent = String(selected.size);
+        count.hidden = selected.size === 0;
+      } else {
+        count.textContent = '已选 ' + selected.size + ' 项';
+      }
+    };
     function renderSkills() {
-      const query = filter.value.trim().toLowerCase();
-      const names = new Set([...extra, ...state.engines.codex.catalog.skills.map(skill => skill.name)]);
+      const raw = filter.value.trim();
+      const query = raw.toLowerCase();
+      const catalog = state.engines.codex;
+      const installed = catalog.catalogLoaded && !catalog.catalogError
+        ? new Set(catalog.catalog.skills.map(skill => skill.name)) : null;
+      const names = new Set([...extra, ...catalog.catalog.skills.map(skill => skill.name)]);
       const matches = [...names].filter(name => name.toLowerCase().includes(query));
-      list.innerHTML = matches.map(name => '<label class="check-field"><input type="checkbox" value="' +
-        html(name) + '"' + (selected.has(name) ? ' checked' : '') + '><span>' + html(name) + '</span></label>').join('') ||
-        '<p class="sub">' + (query ? '没有匹配的技能。' : '暂无可选技能。') + '</p>';
+      if (wizard) {
+        matches.sort((a, b) => Number(selected.has(b)) - Number(selected.has(a)));
+        list.innerHTML = matches.map(name => '<button type="button" class="bot-skill-chip" data-skill-chip="' +
+          html(name) + '" aria-pressed="' + selected.has(name) + '">' + html(name) + '</button>').join('');
+        addBtn.hidden = !raw || [...names].some(name => name.toLowerCase() === query);
+      } else {
+        list.innerHTML = matches.map(name => '<label class="check-field"><input type="checkbox" value="' +
+          html(name) + '"' + (selected.has(name) ? ' checked' : '') + '><span>' + html(name) + '</span>' +
+          (installed && !installed.has(name) ? '<small class="skill-missing">本机未安装</small>' : '') + '</label>').join('') ||
+          '<p class="sub">' + (query ? '没有匹配的技能。' : '暂无可选技能。') + '</p>';
+      }
       updateCount();
     }
     filter.addEventListener('input',renderSkills);
-    list.addEventListener('change',event => {
-      const checkbox = event.target;
-      if (checkbox.checked) selected.add(checkbox.value);
-      else selected.delete(checkbox.value);
-      updateCount();
-    });
+    if (wizard) {
+      list.addEventListener('click', event => {
+        const chip = event.target.closest('[data-skill-chip]');
+        if (!chip) return;
+        const name = chip.dataset.skillChip;
+        if (selected.has(name)) selected.delete(name);
+        else selected.add(name);
+        renderSkills();
+      });
+    } else {
+      list.addEventListener('change',event => {
+        const checkbox = event.target;
+        if (checkbox.checked) selected.add(checkbox.value);
+        else selected.delete(checkbox.value);
+        updateCount();
+      });
+    }
     function addSkill() {
-      const name = manual.value.trim();
+      const name = (wizard ? filter.value : manual.value).trim();
       if (!name) return;
       extra.add(name);
       selected.add(name);
-      manual.value = '';
+      if (manual) manual.value = '';
       filter.value = '';
       renderSkills();
-      manual.focus();
+      (wizard ? filter : manual).focus();
     }
-    node.querySelector('[data-skill-add]').addEventListener('click',addSkill);
+    addBtn.addEventListener('click',addSkill);
+    filter.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (wizard) addSkill();
+    });
+    node.addEventListener('submit', event => {
+      if (document.activeElement === filter || (manual && document.activeElement === manual)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
     node.addEventListener('keydown',event => {
       if (event.key !== 'Enter' || event.isComposing) return;
-      if (event.target === filter || event.target === manual) event.preventDefault();
-      if (event.target === manual) addSkill();
+      if (event.target === manual) {
+        event.preventDefault();
+        addSkill();
+      }
+      if (wizard && event.target === nameInput) {
+        event.preventDefault();
+        node.querySelector('[data-wizard-next]')?.click();
+      }
     });
     function showCodexCatalog() {
       const {catalog,catalogError} = state.engines.codex;
@@ -305,6 +488,8 @@ export function createForms(ctx) {
     }
     function setupEngine() {
       const codex = node.elements.engine.value === 'codex';
+      const modelBox = node.querySelector('[data-codex-model]');
+      if (modelBox) modelBox.hidden = !codex;
       node.querySelector('[data-codex-settings]').hidden = !codex;
       node.querySelector('[data-agy-settings]').hidden = codex;
       if (!codex) return;
@@ -313,8 +498,81 @@ export function createForms(ctx) {
         if (node.isConnected && node.elements.engine.value === 'codex') showCodexCatalog();
       });
     }
-    node.elements.engine.addEventListener('change',setupEngine);
+    for (const control of node.querySelectorAll('[name="engine"]')) {
+      control.addEventListener('change', setupEngine);
+    }
     setupEngine();
+    if (wizard) {
+      let step = recruited ? 1 : 0;
+      const panes = [...node.querySelectorAll('[data-step-pane]')];
+      const stepButtons = [...node.querySelectorAll('[data-step]')];
+      const prevBtn = node.querySelector('[data-wizard-prev]');
+      const cancelBtn = node.querySelector('[data-wizard-cancel]');
+      const quickBtn = node.querySelector('[data-wizard-quick]');
+      const nextBtn = node.querySelector('[data-wizard-next]');
+      const submitBtn = node.querySelector('[data-wizard-submit]');
+      const validateStep = index => {
+        if (index === 0 && !nameInput.value.trim()) {
+          errorBox().textContent = '请填写伙伴名称。';
+          nameInput.focus();
+          return false;
+        }
+        if (index === 1 && !instructionsInput.value.trim()) {
+          errorBox().textContent = '请填写工作说明。';
+          instructionsInput.focus();
+          return false;
+        }
+        return true;
+      };
+      goTo = (target, focusField = true) => {
+        step = Math.max(0, Math.min(2, target));
+        errorBox().textContent = '';
+        for (const pane of panes) pane.hidden = Number(pane.dataset.stepPane) !== step;
+        for (const btn of stepButtons) {
+          const idx = Number(btn.dataset.step);
+          btn.setAttribute('aria-current', idx === step ? 'step' : 'false');
+          btn.dataset.done = idx < step ? 'true' : 'false';
+        }
+        prevBtn.hidden = step === 0;
+        cancelBtn.hidden = step !== 0;
+        quickBtn.hidden = step !== 1;
+        nextBtn.hidden = step === 2;
+        submitBtn.hidden = step !== 2;
+        if (focusField) {
+          if (step === 0) nameInput.focus();
+          else if (step === 1) instructionsInput.focus();
+          else node.querySelector('input[name="engine"]:checked')?.focus();
+        }
+      };
+      prevBtn.addEventListener('click', () => goTo(step - 1));
+      nextBtn.addEventListener('click', () => { if (validateStep(step)) goTo(step + 1); });
+      for (const btn of stepButtons) {
+        btn.addEventListener('click', () => {
+          const target = Number(btn.dataset.step);
+          if (target <= step) return goTo(target);
+          for (let i = step; i < target; i++) {
+            if (!validateStep(i)) return goTo(i);
+          }
+          goTo(target);
+        });
+      }
+      const roleButtons = [...node.querySelectorAll('[data-role-preset]')];
+      for (const btn of roleButtons) {
+        btn.addEventListener('click', () => {
+          const preset = rolePresets.find(item => item.id === btn.dataset.rolePreset);
+          if (!preset) return;
+          instructionsInput.value = preset.instructions;
+          for (const skill of preset.skills) {
+            extra.add(skill);
+            selected.add(skill);
+          }
+          renderSkills();
+          for (const other of roleButtons) other.setAttribute('aria-pressed', String(other === btn));
+          errorBox().textContent = '';
+        });
+      }
+      goTo(step, Boolean(recruited));
+    }
   }
   function projectFields() {
     return '<details class="project-editor"><summary>添加项目</summary><div class="form">' +

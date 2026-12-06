@@ -22,9 +22,10 @@ npm start -- --host 127.0.0.1 --port 18766 --workspace .
 | Codex | [`lib/conversations.mjs`](../lib/conversations.mjs) 通过 [`lib/codex.mjs`](../lib/codex.mjs) 接入共享 App Server。App Server 管理会话、项目与历史。正在生成时，实时运行状态与分页历史分别读取，首轮历史尚未写入时仍可接收 SSE。 |
 | Antigravity | [`lib/agy-acp.mjs`](../lib/agy-acp.mjs) 启动官方 `agy acp` 并经标准输入输出交换 JSON-RPC。[`lib/agy-conversations.mjs`](../lib/agy-conversations.mjs) 保存 Pip 会话与 ACP 会话 ID 的对应关系。重启后优先用 `session/resume`，根据 CLI 声明的能力也可用 `session/load`。模型和图片能力取自 ACP，权限选择仅在 Pip 本机桌面会话中提供。 |
 | Bot 派工 | [`lib/workbench.mjs`](../lib/workbench.mjs) 按 Bot、项目和工作目录复用会话。任务带独立的运行 ID。重启后用已记录的轮次或客户端消息 ID 对账，提交结果未知时保留状态供核对，避免重复派工。 |
+| Bot 同步 | [`lib/bot-sync.mjs`](../lib/bot-sync.mjs) 使用本地同步密钥派生凭据和 AES-256-GCM 密钥，仅同步 Bot 身份、勾选技能、头像和 `scope: "bot"` 通用记忆到自建中继的 `/link/sync/<vaultId>` 端点（[`relay/server.mjs`](../relay/server.mjs)）。 |
 | 桌面交接 | [Pip Desktop Sidecar](../integrations/antigravity-sidecar/README.md) 将首条消息交给绑定的 Antigravity 桌面项目，之后在 Antigravity 桌面续聊。该入口与 Pip 内的 ACP 会话各自维护。 |
 
-默认源码运行目录为 `.runtime/`。`workbench-<port>.json` 保存 Bot、项目绑定、安排与运行记录。`agy-projects-<port>.json` 和 `agy-threads-<port>.json` 分别保存 Pip 的 Antigravity 项目及历史。保留同一运行目录和端口，便于重启后读取原记录。
+默认源码运行目录为 `.runtime/`。`workbench-<port>.json` 保存 Bot、项目绑定、安排与运行记录；`bot-memory-<port>.json` 保存长期记忆与工作履历；`bot-sync-<port>.json` 保存端到端同步状态；`agy-projects-<port>.json` 和 `agy-threads-<port>.json` 分别保存 Pip 的 Antigravity 项目及历史。保留同一运行目录和端口，便于重启后读取原记录。
 
 ## 用真实引擎复测
 

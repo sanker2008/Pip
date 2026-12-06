@@ -13,7 +13,7 @@ export function workspaceNav(active) {
   const rail = document.getElementById('workspace-nav');
   const links = pages.map(([id, href, glyph, title]) =>
     '<a data-page="' + id + '" href="' + href + '">' + icon(glyph) + '<span>' + title + '</span></a>');
-  rail.innerHTML = '<a class="workspace-brand" href="./"><img src="./codex-link.png" width="44" height="44" alt="">' +
+  rail.innerHTML = '<a class="workspace-brand" href="./"><img src="./pip.png" width="44" height="44" alt="">' +
     '<span class="workspace-brand-copy"><span class="workspace-brand-name">Pip<small id="workbench-version" hidden></small></span>' +
     '<span class="workspace-brand-subtitle">AI 工作空间</span></span></a>' +
     '<p class="workspace-caption" aria-hidden="true">WORKSPACE</p>' +

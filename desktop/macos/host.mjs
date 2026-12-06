@@ -42,7 +42,7 @@ async function readyUrl(host) {
 
 async function desktopSession(url) {
   const { cookie } = await control('desktop-session', port);
-  if (!/^codex_lan=[a-f0-9]{64};/.test(cookie)) throw Error('无法获取本机工作台会话。');
+  if (!/^pip_session=[a-f0-9]{64};/.test(cookie)) throw Error('无法获取本机工作台会话。');
   return { url, cookie };
 }
 

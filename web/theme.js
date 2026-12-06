@@ -1,5 +1,5 @@
 (() => {
-  const key = 'codex-link.appearance';
+  const key = 'pip.appearance';
   const system = window.matchMedia('(prefers-color-scheme: dark)');
   const themeColor = document.querySelector('meta[name="theme-color"]');
   let preference = readPreference();

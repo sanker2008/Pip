@@ -14,7 +14,6 @@ try {
     }
     $helpers = New-Item -ItemType Directory -Path (Join-Path $stage 'desktop') -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'session.mjs') -Destination $helpers.FullName
-    Copy-Item -LiteralPath (Join-Path $root 'scripts') -Destination $stage -Recurse
     Copy-Item (Get-Command node.exe).Source (Join-Path $stage 'runtime/node.exe')
     $license = Join-Path (Split-Path (Get-Command node.exe).Source) 'LICENSE'
     if (Test-Path $license) { Copy-Item $license (Join-Path $stage 'runtime/LICENSE') }

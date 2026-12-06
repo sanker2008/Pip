@@ -252,7 +252,7 @@ internal sealed class Workbench : Form
             var value = await session();
             if (IsDisposed || generation != attempt) return;
             if (!Regex.IsMatch(value, @"\A[a-f0-9]{64}\z")) throw new InvalidOperationException("本机会话无效。");
-            var cookie = web.CoreWebView2.CookieManager.CreateCookie("codex_lan", value, new Uri(target).Host, "/");
+            var cookie = web.CoreWebView2.CookieManager.CreateCookie("pip_session", value, new Uri(target).Host, "/");
             cookie.IsHttpOnly = true;
             cookie.IsSecure = false;
             cookie.SameSite = CoreWebView2CookieSameSiteKind.Strict;

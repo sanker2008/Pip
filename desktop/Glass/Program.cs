@@ -14,7 +14,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.Storage.Streams;
 
-namespace CodexLink.Glass;
+namespace Pip.Glass;
 
 internal static class Program
 {

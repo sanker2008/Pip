@@ -3,11 +3,11 @@
 .env.*
 !.env.example
 .runtime/
+/relay/data/
 .playwright-mcp/
 node_modules/
 dist/
 distribution.json
-/Codex Link.exe
 /Pip.exe
 /glass/
 /desktop/Glass/bin/

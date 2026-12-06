@@ -6,7 +6,7 @@ import test from 'node:test';
 import { readMessageTimes } from '../lib/message-times.mjs';
 
 test('message times survive partial appends, concurrent reads and log replacement', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'codex-link-times-'));
+  const dir = await mkdtemp(join(tmpdir(), 'pip-times-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = join(dir, 'thread.jsonl');
   const completed = (id, time) => JSON.stringify({ type: 'event_msg',

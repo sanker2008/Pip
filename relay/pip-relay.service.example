@@ -1,0 +1,21 @@
+[Unit]
+Description=Pip Relay
+After=network.target
+
+[Service]
+Type=simple
+User=pip-relay
+Group=pip-relay
+StateDirectory=pip-relay
+WorkingDirectory=/opt/pip-relay
+EnvironmentFile=/etc/pip-relay/relay.env
+ExecStart=/usr/bin/node /opt/pip-relay/relay/server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

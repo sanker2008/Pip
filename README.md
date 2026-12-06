@@ -41,6 +41,12 @@ npm start -- --workspace "/path/to/your/project"
 
 Bot 会在通过 Pip 完成工作和续聊时提炼有来源的经验、新知识与用户要求，下次任务按项目读取相关记忆。重启或新建会话后仍可接续。伙伴详情中的「记忆与成长」可查看来源、修正、删除，以及导入导出记忆；自动总结会标明待验证，不把完成次数当成熟练程度。使用方法、迁移和当前边界见 [Bot 记忆与成长](docs/bot-memory.md)。
 
+## Bot 同步
+
+多台电脑可以通过自建 HTTPS 中继端到端加密同步「Bot 本身」：**名称、执行引擎与模型、工作说明、勾选的技能清单、头像/配色，以及不绑定项目的通用记忆（`scope: "bot"`）**；各台电脑上的本地项目绑定、对话线程、群聊、定时计划、运行记录与项目记忆互不覆盖。如果某台电脑尚未安装 Bot 已勾选的技能，Pip 会保留该勾选项并在详情与编辑页标为「本机未安装」。
+
+配置自建中继后，在一台电脑的「设置 → Bot 同步」点击「创建新同步组」生成 `pip-sync-v1-...` 同步密钥，在另一台电脑粘贴同一密钥点击「加入并同步」即可。同步数据在客户端用该密钥派生密钥压缩并经 AES-256-GCM 加密后上传，中继仅存储密文。详细原理、冲突合并与排查见 [Bot 同步](docs/bot-sync.md)。
+
 ## Antigravity
 
 **在 Pip 派工和续聊。** 在工作电脑上安装 Google 官方 Antigravity CLI，用 `agy acp --login` 完成官方登录。在 Pip 创建 Antigravity Bot，选择工作目录，提交第一项工作。Pip 通过本机 `agy acp` 使用公开协议处理会话和工作安排。模型和图片能力由当前 ACP 会话提供。若 Antigravity 请求权限，需在 Pip 桌面原会话中逐次批准或拒绝。
@@ -49,17 +55,11 @@ Bot 会在通过 Pip 完成工作和续聊时提炼有来源的经验、新知�
 
 Pip 以个人工作台方式接入官方运行时。Google 登录、模型权限和配额由 Antigravity 管理。工作台的配对设备限本人使用。按 [Google Antigravity 附加条款](https://antigravity.google/terms)第 6 条，受支持的集成直接运行官方 Antigravity 并通过 [ACP](https://antigravity.google/docs/cli/acp/) 或官方扩展接口交互。个人账户权益限账户本人使用。
 
-## 远程与迁移
+## 远程与持久数据
 
 Pip 自带局域网入口、HTTPS 中继、设备配对和撤销，以及远程启动或重启 Codex 的控制。公网中继需要自己部署，部署和升级见[自建中继](docs/self-host-relay.md)。
 
-从 Codex Link 切换时，先结束正在运行的工作并停止旧服务。在首次启动 Pip 前，可用迁移工具导入同一端口的持久数据：
-
-```sh
-npm run import:link -- --from "/path/to/codex-link" --to "/path/to/pip/runtime" --port 8765
-```
-
-命令行服务默认使用仓库的 `.runtime/`；Mac 桌面默认使用 `~/Library/Application Support/Pip/runtime`。已有 Codex 会话保存在原用户的 Codex 存储中。要继续使用已授权手机的公网入口，请升级中继的服务和网页资源，保留原域名、设备身份、签名密钥。局域网连接还需保持原主机地址和端口。迁移工具会报告冲突，原安装仍保留。
+命令行服务默认使用仓库的 `.runtime/`；Mac 桌面默认使用 `~/Library/Application Support/Pip/runtime`。已有 Codex 会话保存在本机 Codex 存储中。升级自建中继时，请同步升级中继的服务和网页资源，保留原域名、设备身份与签名密钥。
 
 ## 开发和验证
 

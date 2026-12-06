@@ -53,7 +53,7 @@ test('Pip applies saved local connection settings without replacing the shared b
   try {
     await waitFor(async () => (await fetch(base)).ok);
     const before = JSON.parse(await readFile(join(directory, 'web-' + port + '.json'), 'utf8'));
-    desktop = 'codex_lan=' + await callHelper('desktop/session.mjs', String(port));
+    desktop = 'pip_session=' + await callHelper('desktop/session.mjs', String(port));
     const view = await request();
     assert.equal(view.status, 200);
     const initial = await view.json();
@@ -115,7 +115,7 @@ test('Pip applies saved local connection settings without replacing the shared b
     assert.equal(tail.url, 'http://' + tailHost + '/');
     assert.match(tail.image, /^data:image\//);
     const visit = (path, options = {}) => new Promise((resolve, reject) => {
-      const req = httpRequest({ hostname: '127.0.0.2', port, path, method: options.method,
+      const req = httpRequest({ hostname: process.platform === 'darwin' ? '::1' : '127.0.0.2', port, path, method: options.method,
         headers: { host: tailHost, 'content-type': 'application/json', origin: 'http://' + tailHost, ...options.headers } }, res => {
         res.resume();
         res.on('end', () => resolve({ status: res.statusCode, cookie: res.headers['set-cookie']?.[0] }));

@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { deliverables, openDeliverable } from './lib/deliverables.mjs';
 import { Workbench } from './lib/workbench.mjs';
 import { BotMemory, maxMemoryBundleBytes } from './lib/bot-memory.mjs';
+import { BotSync } from './lib/bot-sync.mjs';
 import { AgyConversations } from './lib/agy-conversations.mjs';
 import { AgyProjects } from './lib/agy-projects.mjs';
 import { botEngine, threadEngine } from './lib/engines.mjs';
@@ -30,7 +31,7 @@ const { values: options } = parseArgs({
     host: { type: 'string', default: '127.0.0.1' },
     port: { type: 'string', default: '8765' },
     workspace: { type: 'string', default: process.cwd() },
-    codex: { type: 'string', default: process.env.CODEX_LINK_EXECUTABLE || process.env.CODEX_LAN_EXECUTABLE },
+    codex: { type: 'string', default: process.env.PIP_CODEX_EXECUTABLE },
     'auto-codex': { type: 'boolean' },
   },
 });
@@ -42,8 +43,8 @@ if (!(await stat(workspace)).isDirectory()) throw new Error('工作目录须是�
 
 const compress = promisify(gzip);
 const access = new Access(runtimeFile('pairing', port));
-const initialPin = process.env.CODEX_LINK_INITIAL_PIN;
-delete process.env.CODEX_LINK_INITIAL_PIN;
+const initialPin = process.env.PIP_INITIAL_PIN;
+delete process.env.PIP_INITIAL_PIN;
 const codex = new Codex(options.codex ?? (process.platform === 'win32' ? 'codex.exe' : 'codex'), workspace, runtimeFile('desktop', port), () => access.refreshPin());
 const imageStore = new ImageStore(join(runtimeDirectory, 'images'));
 const conversations = new Conversations(codex, workspace, imageStore);
@@ -51,15 +52,17 @@ const agyProjects = new AgyProjects(runtimeFile('agy-projects', port));
 const antigravity = new AgyConversations({ workspace, file: runtimeFile('agy-threads', port),
   rootsForProject: id => agyProjects.get(id), imageStore });
 const runner = engine => engine === 'antigravity' ? antigravity : conversations;
-const memory = new BotMemory({ file: runtimeFile('bot-memory', port) });
-const workbench = new Workbench({ file: runtimeFile('workbench', port), conversations, antigravity, agyProjects, imageStore, workspace, memory });
-const controlToken = randomBytes(32).toString('hex');
-const gatewayToken = randomBytes(32).toString('hex');
-const web = new WebService(port, gatewayToken);
 let activeRelay = await readConnectionSettings().then(relayOrigin).catch(() => {
   console.error('无法读取中继设置');
   return '';
 });
+let botSync;
+const memory = new BotMemory({ file: runtimeFile('bot-memory', port), onChange: () => botSync?.schedulePush() });
+const workbench = new Workbench({ file: runtimeFile('workbench', port), conversations, antigravity, agyProjects, imageStore, workspace, memory, onBotChange: () => botSync?.schedulePush() });
+botSync = new BotSync({ file: runtimeFile('bot-sync', port), workbench, memory, imageStore, getRelayOrigin: () => activeRelay });
+const controlToken = randomBytes(32).toString('hex');
+const gatewayToken = randomBytes(32).toString('hex');
+const web = new WebService(port, gatewayToken);
 let changingConnection = false;
 let presence;
 let stopping = false;
@@ -263,6 +266,7 @@ async function applyConnection(enableLan = false) {
       try {
         await ready;
         if (enableLan) rememberLanAddress(configured, next.address);
+        if (relay !== previousRelay) botSync.onRelayChanged();
       }
       catch (error) {
         web.stop();
@@ -287,8 +291,14 @@ async function handleLocalSettings(req, res, path) {
     if (action === '/startup') return json(res, 200, { enabled: await startupEnabled() });
     if (action === '/devices') return json(res, 200, await manageDevices(port, 'status'));
     if (action === '/antigravity-sidecar') return json(res, 200, await agySidecar.status(), { 'Cache-Control': 'no-store' });
+    if (action === '/bot-sync') return json(res, 200, botSync.status(), { 'Cache-Control': 'no-store' });
+    if (action === '/bot-sync/key') return json(res, 200, botSync.revealKey(), { 'Cache-Control': 'no-store' });
   }
   if (req.method === 'POST') {
+    if (action === '/bot-sync/create') return json(res, 200, await botSync.create(), { 'Cache-Control': 'no-store' });
+    if (action === '/bot-sync/join') return json(res, 200, await botSync.join((await body(req, 4096)).key), { 'Cache-Control': 'no-store' });
+    if (action === '/bot-sync/now') return json(res, 200, await botSync.syncNow(), { 'Cache-Control': 'no-store' });
+    if (action === '/bot-sync/disable') return json(res, 200, botSync.disable(), { 'Cache-Control': 'no-store' });
     if (action === '/antigravity-sidecar/conversation') {
       const { prompt } = await body(req);
       return json(res, 200, await agySidecar.create(prompt), { 'Cache-Control': 'no-store' });
@@ -329,7 +339,7 @@ async function handleLocalSettings(req, res, path) {
 
 async function handle(req, res) {
   setWebHeaders(res);
-  if (req.method === 'POST' && req.url === '/_control' && req.headers['x-codex-link-control'] === controlToken) {
+  if (req.method === 'POST' && req.url === '/_control' && req.headers['x-pip-control'] === controlToken) {
     const { action, address } = await body(req);
     if (action === 'shutdown') {
       res.writeHead(204).end(stop);
@@ -358,12 +368,12 @@ async function handle(req, res) {
     res.writeHead(204).end();
     return;
   }
-  if (req.headers['x-codex-link-gateway'] !== gatewayToken || !web.port) {
+  if (req.headers['x-pip-gateway'] !== gatewayToken || !web.port) {
     throw new HttpError(403, '请通过 Pip 网页服务连接。');
   }
   const host = listener.address + ':' + web.port;
   const origin = 'http://' + host;
-  if (!listener.accepts(req.headers['x-codex-link-peer']) || req.headers.host !== host) {
+  if (!listener.accepts(req.headers['x-pip-peer']) || req.headers.host !== host) {
     throw new HttpError(403, '请通过服务启动时显示的局域网地址访问。');
   }
   if (!req.url?.startsWith('/') || req.url.startsWith('//')) throw new HttpError(400, '地址无效。');
@@ -380,8 +390,8 @@ async function handle(req, res) {
     return json(res, result.status, result.cookie ? { paired: true } : { error: result.error },
       result.cookie ? { 'Set-Cookie': result.cookie } : undefined);
   }
-  const deviceSession = req.headers['x-codex-link-device-session'];
-  const deviceExpiry = Number(req.headers['x-codex-link-device-expiry']);
+  const deviceSession = req.headers['x-pip-device-session'];
+  const deviceExpiry = Number(req.headers['x-pip-device-expiry']);
   const session = typeof deviceSession === 'string' && /^[a-f0-9]{64}$/.test(deviceSession) &&
     Number.isSafeInteger(deviceExpiry) && deviceExpiry > Date.now()
     ? { token: deviceSession, expiry: deviceExpiry } : access.authenticate(req);
@@ -572,6 +582,7 @@ server.listen(socket, async () => {
     });
     web.start(listener.address, activeRelay);
     workbench.start();
+    botSync.start();
   } catch (error) {
     console.error('Codex App Server 启动失败 ' + (error.code ?? error.name));
     stop();
@@ -585,6 +596,7 @@ function stop() {
   clearInterval(heartbeat);
   clearInterval(follow);
   clearTimeout(changeTimer);
+  botSync.close();
   workbench.close();
   web.close();
   for (const { res } of streams) res.end();

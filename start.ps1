@@ -2,7 +2,7 @@ param(
     [string]$Address = 'auto',
     [ValidateRange(1024, 65535)][int]$Port = 8765,
     [string]$Workspace = $env:PIP_WORKSPACE,
-    [string]$CodexExe = $env:CODEX_LINK_EXECUTABLE,
+    [string]$CodexExe = $env:PIP_CODEX_EXECUTABLE,
     [switch]$Background,
     [switch]$RestartSharedBackend
 )
@@ -61,21 +61,21 @@ if ($Background) {
     )
     if ($CodexExe) { $arguments += @('-CodexExe', ('"' + $CodexExe + '"')) }
     $serverLog = Join-Path $runtimeDir 'server.log'
-    $previousInitialPin = $env:CODEX_LINK_INITIAL_PIN
+    $previousInitialPin = $env:PIP_INITIAL_PIN
     if (-not (Test-Path -LiteralPath (Join-Path $runtimeDir "pairing-$Port.json")) -and
         (Test-Path -LiteralPath $serverLog)) {
         $startup = Get-Content -LiteralPath $serverLog -Encoding UTF8 -TotalCount 1
         $lastLine = Get-Content -LiteralPath $serverLog -Encoding UTF8 -Tail 1
         if ($startup -match ('http://[0-9.]+:' + $Port + '\s*$') -and
             $lastLine -match '^\D+([0-9]{8})(?:\D.*)?$') {
-            $env:CODEX_LINK_INITIAL_PIN = $Matches[1]
+            $env:PIP_INITIAL_PIN = $Matches[1]
         }
     }
     try {
         $launcher = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput $serverLog -RedirectStandardError (Join-Path $runtimeDir 'server-error.log')
     } finally {
-        $env:CODEX_LINK_INITIAL_PIN = $previousInitialPin
+        $env:PIP_INITIAL_PIN = $previousInitialPin
     }
     Set-Content -LiteralPath (Join-Path $runtimeDir 'launcher.pid') -Value $launcher.Id -Encoding Ascii
     return
@@ -86,7 +86,6 @@ $settingsPath = Join-Path $PSScriptRoot '.runtime/settings.json'
 if (-not $CodexExe -and (Test-Path $settingsPath)) {
     $CodexExe = (Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json).codexExe
 }
-if (-not $CodexExe) { $CodexExe = $env:CODEX_LAN_EXECUTABLE }
 
 if (-not $CodexExe) {
     try { $package = Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction Stop | Sort-Object Version -Descending | Select-Object -First 1 }

@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
-import { randomBytes, createHash, createHmac } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { avatarPresets } from '../web/avatar-presets.js';
 import { readPairingInvite, setWebHeaders } from '../lib/access.mjs';
@@ -8,9 +10,14 @@ import { readPairingInvite, setWebHeaders } from '../lib/access.mjs';
 const sockets = new Map();
 const pending = new Map();
 let bufferedRequests = 0;
+const syncMaxBytes = 10 * 1024 * 1024;
+let bufferedSync = 0;
+const syncLocks = new Map();
+const syncDir = process.env.PIP_RELAY_DATA_DIR ||
+  (process.env.STATE_DIRECTORY ? join(process.env.STATE_DIRECTORY, 'sync') : fileURLToPath(new URL('./data/sync', import.meta.url)));
 const prefix = '/link/';
-const origin = new URL(process.env.CLINK_PUBLIC_ORIGIN).origin;
-const signingKey = process.env.CLINK_COOKIE_KEY;
+const origin = new URL(process.env.PIP_RELAY_ORIGIN).origin;
+const signingKey = process.env.PIP_RELAY_COOKIE_KEY;
 if (!/^[a-f0-9]{64}$/.test(signingKey || '')) throw Error('Missing relay cookie signing key');
 const sign = (id, grant) =>
   createHmac('sha256', signingKey)
@@ -41,7 +48,7 @@ for (const [name, file, type] of [
   ['memory-protocol.mjs', 'web/memory-protocol.mjs', 'text/javascript'],
   ['styles.css', 'web/styles.css', 'text/css'],
   ['icons.svg', 'web/icons.svg', 'image/svg+xml'],
-  ['codex-link.png', 'web/codex-link.png', 'image/png'],
+  ['pip.png', 'web/pip.png', 'image/png'],
   ['manifest.webmanifest', 'relay/manifest.webmanifest', 'application/manifest+json'],
   ['sw.js', 'relay/sw.js', 'text/javascript'],
   ['pwa-192.png', 'relay/pwa-192.png', 'image/png'],
@@ -74,13 +81,129 @@ const cookieOptions = '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=';
 function readCookie(header, name) {
   return header?.split(/;\s*/).find(part => part.startsWith(name + '='))?.slice(name.length + 1);
 }
-const fail = (res, status, error) => {
+const fail = (res, status, error, extra = {}) => {
   if (res.headersSent) return res.destroy();
-  res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error }));
+  res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error, ...extra }));
 };
+const isBase64 = value => typeof value === 'string' && value.length > 0 && value.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
+function withVaultLock(vaultId, fn) {
+  const prev = syncLocks.get(vaultId) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  syncLocks.set(vaultId, next);
+  return next.finally(() => {
+    if (syncLocks.get(vaultId) === next) syncLocks.delete(vaultId);
+  });
+}
+async function readVault(vaultId) {
+  try {
+    return JSON.parse(await readFile(join(syncDir, vaultId + '.json'), 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+function matchesAuth(existing, authHash) {
+  return typeof existing?.authHash === 'string' && /^[a-f0-9]{64}$/.test(existing.authHash) &&
+    timingSafeEqual(authHash, Buffer.from(existing.authHash, 'hex'));
+}
+async function handleSync(req, res, vaultId) {
+  res.setHeader('X-Pip-Sync', '1');
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.headers.origin) return fail(res, 403, '禁止浏览器直接访问同步接口');
+  if (!['GET', 'PUT'].includes(req.method)) return fail(res, 405, '请求方式无效');
+  const token = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+  if (!token) return fail(res, 401, '缺少同步凭证');
+  const authHash = createHash('sha256').update(token).digest();
+
+  if (req.method === 'GET') {
+    const record = await readVault(vaultId);
+    if (!record) return fail(res, 404, '同步仓尚未创建', { version: 0 });
+    if (!matchesAuth(record, authHash)) return fail(res, 401, '同步密钥无效');
+    const etag = '"' + record.version + '"';
+    const ifNoneMatch = req.headers['if-none-match'];
+    if (typeof ifNoneMatch === 'string' && ifNoneMatch.split(',').some(part =>
+      part.trim().replace(/^W\//, '').replace(/^"|"$/g, '') === String(record.version))) {
+      return res.writeHead(304, { ETag: etag }).end();
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', ETag: etag });
+    return res.end(JSON.stringify({
+      version: record.version, updatedAt: record.updatedAt,
+      iv: record.iv, tag: record.tag, ciphertext: record.ciphertext,
+    }));
+  }
+
+  const chunks = [];
+  let length = 0;
+  try {
+    for await (const chunk of req) {
+      if (length + chunk.length > syncMaxBytes) return fail(res, 413, '同步数据过大');
+      if (bufferedSync + chunk.length > 24 * 1024 * 1024) return fail(res, 503, '中继繁忙');
+      bufferedSync += chunk.length;
+      length += chunk.length;
+      chunks.push(chunk);
+    }
+  } finally {
+    bufferedSync -= length;
+  }
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks));
+  } catch {
+    return fail(res, 400, '同步请求格式无效');
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      !Number.isSafeInteger(body.baseVersion) || body.baseVersion < 0 ||
+      !isBase64(body.iv) || Buffer.from(body.iv, 'base64').length !== 12 ||
+      !isBase64(body.tag) || Buffer.from(body.tag, 'base64').length !== 16 ||
+      !isBase64(body.ciphertext)) {
+    return fail(res, 400, '同步载荷格式无效');
+  }
+  return withVaultLock(vaultId, async () => {
+    const existing = await readVault(vaultId);
+    let next;
+    if (!existing) {
+      if (body.baseVersion !== 0) return fail(res, 409, '云端同步仓不存在，请重新同步', { version: 0 });
+      next = {
+        version: 1, updatedAt: new Date().toISOString(), authHash: authHash.toString('hex'),
+        iv: body.iv, tag: body.tag, ciphertext: body.ciphertext,
+      };
+    } else {
+      if (!matchesAuth(existing, authHash)) return fail(res, 401, '同步密钥无效');
+      if (body.baseVersion !== existing.version) {
+        res.setHeader('ETag', '"' + existing.version + '"');
+        return fail(res, 409, '云端已有更新版本', {
+          version: existing.version, updatedAt: existing.updatedAt,
+          iv: existing.iv, tag: existing.tag, ciphertext: existing.ciphertext,
+        });
+      }
+      next = {
+        version: existing.version + 1, updatedAt: new Date().toISOString(), authHash: existing.authHash,
+        iv: body.iv, tag: body.tag, ciphertext: body.ciphertext,
+      };
+    }
+    const target = join(syncDir, vaultId + '.json');
+    const temporary = join(syncDir, vaultId + '.' + process.pid + '.' + hex(6) + '.tmp');
+    try {
+      await mkdir(syncDir, { recursive: true, mode: 0o700 });
+      await writeFile(temporary, JSON.stringify(next), { mode: 0o600 });
+      await rename(temporary, target);
+    } catch (error) {
+      if (['EACCES', 'EROFS', 'EPERM'].includes(error.code)) {
+        return fail(res, 503, '中继未配置可写的同步存储目录，请检查服务器目录权限或 PIP_RELAY_DATA_DIR 配置。');
+      }
+      throw error;
+    } finally {
+      await rm(temporary, { force: true }).catch(() => {});
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', ETag: '"' + next.version + '"' });
+    return res.end(JSON.stringify({ version: next.version, updatedAt: next.updatedAt }));
+  });
+}
 const server = createServer({ requestTimeout: 30000 }, async (req, res) => {
   setWebHeaders(res);
   try {
+    const syncMatch = /^\/link\/sync\/([a-f0-9]{64})$/.exec(req.url);
+    if (syncMatch) return await handleSync(req, res, syncMatch[1]);
     const match = /^\/link\/([a-f0-9]{32})\/([^?#]*)(\?[^#]*)?$/.exec(req.url);
     if (!match) return fail(res, 404, '地址无效');
     const [, id, path, query = ''] = match;
@@ -97,7 +220,7 @@ const server = createServer({ requestTimeout: 30000 }, async (req, res) => {
       (req.method !== 'GET' && req.headers.origin !== origin)
     )
       return fail(res, 403, '来源无效');
-    const cookieName = '__Host-clink-' + id;
+    const cookieName = '__Host-pip-' + id;
     const pendingCookie = cookieName + '-pending';
     const candidate = readCookie(req.headers.cookie, pendingCookie);
     // Older pairing pages poll remote-status directly.
@@ -234,4 +357,4 @@ setInterval(() => {
     }
   }
 }, 30000).unref();
-server.listen(Number(process.env.PORT || 18766), '127.0.0.1');
+server.listen(Number(process.env.PORT || 18776), '127.0.0.1');

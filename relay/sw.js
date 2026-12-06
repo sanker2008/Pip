@@ -7,7 +7,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(fetch(request).catch(() => new Response(
     '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="color-scheme" content="light dark">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Pip</title>' +
-    '<script>try{const t=localStorage.getItem("codex-link.appearance");if(t==="light"||t==="dark")document.documentElement.style.colorScheme=t}catch{}</script>' +
+    '<script>try{const t=localStorage.getItem("pip.appearance");if(t==="light"||t==="dark")document.documentElement.style.colorScheme=t}catch{}</script>' +
     '<main><h1>Pip</h1><p>无法连接远程服务。请检查网络后重试。</p><a href="./">重新连接</a></main></html>',
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
   )));

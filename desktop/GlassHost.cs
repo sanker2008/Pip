@@ -17,7 +17,7 @@ internal sealed partial class ControlPanel
     private Image lastGlassImage;
     private string glassQr = "";
     private RadioButton[] navigation;
-    private string GlassExecutable { get { return Path.Combine(project, "glass", "CodexLink.Glass.exe"); } }
+    private string GlassExecutable { get { return Path.Combine(project, "glass", "Pip.Glass.exe"); } }
 
     private bool OpenGlass()
     {

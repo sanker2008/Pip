@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { access } from 'node:fs/promises';
 import { test } from 'node:test';
-import { activityRuns, avatarPath, botActivity, createMonsterWorkbench, workbenchSummary } from '../web/monster-workbench.js';
+import { activityRuns, avatarPath, botActivity, computeMarketLayout, createMonsterWorkbench, pickMarketHoppers, workbenchSummary } from '../web/monster-workbench.js';
 import { avatarPresets } from '../web/avatar-presets.js';
 
 const run = (id, status, extra = {}) => ({
@@ -110,4 +110,171 @@ test('appearance choices remain complete and in the same order when multiple Bot
   }
   state.data = { ...state.data, runs: [run('working', 'running')] };
   assert.deepEqual(choices(), original);
+});
+
+test('market NPCs use CSP-safe data placement in depth order and apply CSS variables via placeMarket', () => {
+  const workbench = createMonsterWorkbench({ state: { data: { bots: [], runs: [], bindings: [] } }, html: String });
+  const markup = workbench.market();
+  assert.equal(/\sstyle="/i.test(markup), false);
+
+  const entries = [...markup.matchAll(/data-x="([^"]+)"\s+data-y="([^"]+)"\s+data-scale="([^"]+)"\s+data-z="([^"]+)"/g)]
+    .map(([, x, y, scale, z]) => ({ x: Number(x), y: Number(y), scale: Number(scale), z: Number(z) }));
+  assert.equal(entries.length, avatarPresets.length);
+
+  let previousY = -Infinity;
+  for (const entry of entries) {
+    assert.ok(Number.isFinite(entry.x) && entry.x >= 2 && entry.x <= 98);
+    assert.ok(Number.isFinite(entry.y) && entry.y >= 6 && entry.y <= 94);
+    assert.ok(Number.isFinite(entry.scale) && entry.scale >= 0.88 && entry.scale <= 1.04);
+    assert.ok(Number.isInteger(entry.z) && entry.z >= 1);
+    assert.ok(entry.y >= previousY, 'monsters must be ordered back-to-front by data-y');
+    previousY = entry.y;
+  }
+
+  const nodes = entries.map(entry => {
+    const props = new Map();
+    return {
+      dataset: { x: String(entry.x), y: String(entry.y), scale: String(entry.scale), z: String(entry.z) },
+      style: { setProperty: (key, value) => props.set(key, value) },
+      props,
+    };
+  });
+  workbench.placeMarket({ querySelectorAll: selector => selector === '.market-monster' ? nodes : [] });
+  for (let i = 0; i < nodes.length; i++) {
+    assert.equal(nodes[i].props.get('--mx'), entries[i].x + '%');
+    assert.equal(nodes[i].props.get('--my'), entries[i].y + '%');
+    assert.equal(nodes[i].props.get('--ms'), String(entries[i].scale));
+    assert.equal(nodes[i].props.get('--mz'), String(entries[i].z));
+  }
+});
+
+test('computeMarketLayout avoids overlap when space allows and adapts columns when space is tight', () => {
+  const jitters = Array.from({ length: 96 }, (_, i) => ({
+    jx: ((i * 37) % 19) / 9 - 1,
+    jy: ((i * 53) % 17) / 8 - 1,
+  }));
+
+  const roomy = computeMarketLayout(96, 1280, 520, jitters);
+  assert.equal(roomy.length, 96);
+  assert.ok(roomy[0].cellW >= 66 && roomy[0].cellH >= 74);
+  for (let i = 0; i < roomy.length; i++) {
+    for (let j = i + 1; j < roomy.length; j++) {
+      const overlapX = Math.abs(roomy[i].xPx - roomy[j].xPx) < 66;
+      const overlapY = Math.abs(roomy[i].yPx - roomy[j].yPx) < 74;
+      assert.equal(overlapX && overlapY, false, `unexpected overlap between items ${i} and ${j}`);
+    }
+  }
+
+  const tight = computeMarketLayout(96, 900, 180, jitters);
+  assert.equal(tight.length, 96);
+  assert.ok(tight[0].cols > roomy[0].cols, 'tight height should spread across more columns');
+  for (const item of tight) {
+    assert.ok(item.x >= 0 && item.x <= 100);
+    assert.ok(item.y >= 0 && item.y <= 100);
+  }
+});
+
+test('overview, sidebar, and empty workbench hide zero-state and placeholder copy', () => {
+  const state = { data: { bots: [], runs: [], bindings: [] } };
+  const workbench = createMonsterWorkbench({
+    state,
+    html: String,
+    icon: name => `<svg data-icon="${name}"></svg>`,
+    action: (label, name, id, cls) => `<button data-action="${name}" data-id="${id}" class="${cls || ''}">${label}</button>`,
+    botAvatar: () => '<i>avatar</i>',
+    botName: id => id,
+    dateTime: value => value,
+    statuses: { running: '执行中', queued: '排队中', completed: '已完成' },
+  });
+
+  assert.equal(workbench.overview(), '');
+  assert.equal(workbench.empty().includes('暂无'), false);
+  assert.match(workbench.empty(), /data-action="bot-new"/);
+
+  const emptySidebar = workbench.sidebar();
+  assert.equal(emptySidebar.includes('暂无'), false);
+  assert.equal(emptySidebar.includes('cave-job-board'), false);
+  assert.equal(emptySidebar.includes('cave-delivery'), false);
+  assert.match(emptySidebar, /href="#runs"/);
+  assert.match(emptySidebar, /href="\.\/chat"/);
+
+  state.data = {
+    bots: [{ id: 'writer', name: '编剧' }],
+    runs: [
+      run('active-1', 'running', { title: '写大纲' }),
+      run('done-1', 'completed', { title: '完成初稿' }),
+    ],
+    bindings: [{ botId: 'writer', projectId: 'p1' }],
+  };
+
+  const nonEmptyOverview = workbench.overview();
+  assert.match(nonEmptyOverview, /<strong>1<\/strong>伙伴/);
+  assert.match(nonEmptyOverview, /<strong>1<\/strong>进行中/);
+  assert.match(nonEmptyOverview, /<strong>1<\/strong>项目/);
+
+  const populatedSidebar = workbench.sidebar();
+  assert.match(populatedSidebar, /cave-job-board/);
+  assert.match(populatedSidebar, /cave-delivery/);
+  assert.match(populatedSidebar, /写大纲/);
+  assert.match(populatedSidebar, /完成初稿/);
+});
+
+test('pickMarketHoppers and hopMarket pick distinct NPCs with speech bubbles and clean up after animation', t => {
+  const excluded = new Set([0, 1, 2]);
+  const firstPick = pickMarketHoppers(6, 3, excluded, () => 0);
+  assert.equal(firstPick.length, 3);
+  assert.equal(new Set(firstPick).size, 3);
+  for (const idx of firstPick) assert.equal(excluded.has(idx), false);
+
+  const fallbackPick = pickMarketHoppers(4, 3, new Set([0, 1, 2]), () => 0.4);
+  assert.equal(fallbackPick.length, 3);
+  assert.equal(new Set(fallbackPick).size, 3);
+
+  const workbench = createMonsterWorkbench({ state: { data: { bots: [], runs: [], bindings: [] } }, html: String });
+  const markup = workbench.market();
+  assert.equal(/\sstyle="/i.test(markup), false);
+  const bubbleCount = (markup.match(/<b class="npc-say" aria-hidden="true">选我！<\/b>/g) || []).length;
+  assert.equal(bubbleCount, avatarPresets.length);
+
+  const nodes = Array.from({ length: 12 }, () => {
+    const classes = new Set();
+    const listeners = new Map();
+    return {
+      classes,
+      listeners,
+      classList: {
+        add: (...names) => names.forEach(name => classes.add(name)),
+        remove: (...names) => names.forEach(name => classes.delete(name)),
+      },
+      addEventListener: (type, fn) => listeners.set(type, fn),
+      removeEventListener: (type, fn) => {
+        if (listeners.get(type) === fn) listeners.delete(type);
+      },
+    };
+  });
+  const root = { querySelectorAll: selector => selector === '.market-monster' ? nodes : [] };
+
+  t.mock.method(Math, 'random', () => 0.5);
+  const wave1 = workbench.hopMarket(root);
+  assert.ok(wave1.length >= 2 && wave1.length <= 4);
+  assert.equal(new Set(wave1).size, wave1.length);
+
+  for (let order = 0; order < wave1.length; order++) {
+    const node = nodes[wave1[order]];
+    assert.ok(node.classes.has('npc-hop'));
+    assert.ok(node.classes.has('npc-hop-' + order));
+    const onEnd = node.listeners.get('animationend');
+    assert.equal(typeof onEnd, 'function');
+    onEnd({ animationName: 'npc-pick-me' });
+    assert.ok(node.classes.has('npc-hop'), 'bubble should stay active until npc-say-pop finishes');
+    onEnd({ animationName: 'npc-say-pop' });
+    assert.equal(node.classes.has('npc-hop'), false);
+    assert.equal(node.classes.has('npc-hop-' + order), false);
+  }
+
+  const wave2 = workbench.hopMarket(root);
+  assert.ok(wave2.length >= 2 && wave2.length <= 4);
+  for (const idx of wave2) {
+    assert.equal(wave1.includes(idx), false, 'next wave should avoid repeating previous hoppers');
+  }
 });

@@ -12,7 +12,7 @@ import { ImageStore } from '../lib/images.mjs';
 import { messageMarkdown } from '../web/message-markdown.mjs';
 
 test('conversation image references lead to readable originals and thumbnails', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'codex-link-images-'));
+  const directory = await mkdtemp(join(tmpdir(), 'pip-images-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const cwd = join(directory, 'project');
   await mkdir(cwd);

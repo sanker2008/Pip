@@ -32,8 +32,6 @@ xcrun swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" desktop/m
 cp desktop/macos/Info.plist "$bundle/Info.plist"
 cp server.mjs package.json "$res/"
 cp -R lib web node_modules "$res/"
-mkdir -p "$res/scripts"
-cp scripts/import-link.mjs "$res/scripts/"
 cp desktop/session.mjs "$res/desktop/"
 cp desktop/macos/host.mjs "$res/desktop/macos/"
 mkdir "$stage/Pip.iconset"

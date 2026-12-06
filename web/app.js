@@ -56,7 +56,7 @@ const canChoosePermission = desktopPage && !remotePage;
 let connectionRetry;
 const viewId = [...crypto.getRandomValues(new Uint8Array(12))]
   .map((byte) => byte.toString(16).padStart(2, '0')).join('');
-const draftPrefix = 'codex-link.draft:' + location.pathname.replace(/chat$/, '') + ':';
+const draftPrefix = 'pip.draft:' + location.pathname.replace(/chat$/, '') + ':';
 const memoryDrafts = new Map();
 const sendingThreads = new Set();
 function readDraft(id) {
@@ -771,7 +771,7 @@ function openOriginal(src, alt) {
 
 function messageImage(src, alt = '消息图片') {
   const stored = /^\/api\/images\/[a-f0-9]{64}\.(jpeg|png|webp|gif)$/.test(src);
-  if (!stored && src !== '/codex-link.png' && !/^data:image\/(jpeg|png|webp);base64,/.test(src)) {
+  if (!stored && src !== '/pip.png' && !/^data:image\/(jpeg|png|webp);base64,/.test(src)) {
     return element('span', '', alt);
   }
   if (src.startsWith('/')) src = '.' + src;

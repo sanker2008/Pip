@@ -374,7 +374,7 @@ internal sealed partial class ControlPanel
                     if (response.StatusCode != HttpStatusCode.OK)
                         throw new InvalidOperationException("中继入口返回 HTTP " + (int)response.StatusCode + "，请检查地址和反向代理。");
                     string page = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    if ((!page.Contains("Pip") && !page.Contains("Codex Link")) || !page.Contains("./pair.js"))
+                    if (!page.Contains("Pip") || !page.Contains("./pair.js"))
                         throw new InvalidOperationException("地址可达，但未识别到 Pip 配对页。");
                 }
             }

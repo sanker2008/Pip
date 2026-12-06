@@ -1,6 +1,6 @@
 const endpoint = 'api/local-settings';
 
-export function createSettings({ $, api, html, dateTime, refreshName }) {
+export function createSettings({ $, api, html, dateTime, refreshName, refreshWorkbench }) {
   const isDesktop = navigator.userAgent.includes('PipDesktop/1.0');
   const isWindowsDesktop = isDesktop && navigator.userAgent.includes('Windows');
   const tabs = [...document.querySelectorAll('#settings-nav a')];
@@ -17,6 +17,10 @@ export function createSettings({ $, api, html, dateTime, refreshName }) {
   let editing;
   let confirmingRevoke;
   let confirmingDisable;
+  let syncState;
+  let syncBusy = false;
+  let revealedKey = '';
+  let confirmingSyncDisable = false;
 
   function feedback(id, message = '', error = false) {
     $(id).textContent = message;
@@ -392,9 +396,148 @@ export function createSettings({ $, api, html, dateTime, refreshName }) {
     else event.submitter.disabled = false;
   };
 
+  function clearSyncKey() {
+    revealedKey = '';
+    $('sync-key-value').textContent = '';
+    $('sync-key-box').hidden = true;
+  }
+
+  function renderSync() {
+    const s = syncState;
+    if (!s) {
+      for (const id of ['sync-no-relay', 'sync-setup', 'sync-active', 'sync-key-box', 'sync-confirm-disable']) $(id).hidden = true;
+      return;
+    }
+    const configured = s.relayConfigured;
+    const enabled = configured && s.enabled;
+    $('sync-no-relay').hidden = configured;
+    $('sync-setup').hidden = !configured || enabled;
+    $('sync-active').hidden = !enabled;
+    $('sync-confirm-disable').hidden = !enabled || !confirmingSyncDisable;
+    $('sync-disable-ask').hidden = !enabled || confirmingSyncDisable;
+    $('sync-key-box').hidden = !enabled || !revealedKey;
+    $('sync-key-value').textContent = revealedKey || '';
+    $('sync-reveal-key').textContent = revealedKey ? '隐藏同步密钥' : '显示同步密钥';
+    for (const id of ['sync-create', 'sync-join-submit', 'sync-join-key', 'sync-now', 'sync-reveal-key', 'sync-copy-key', 'sync-disable-ask', 'sync-disable-confirm']) {
+      $(id).disabled = syncBusy;
+    }
+    if (!configured) {
+      feedback('sync-status', '尚未配置自建中继。');
+    } else if (!enabled) {
+      feedback('sync-status', '未开启同步。');
+    } else if (s.syncing || syncBusy) {
+      feedback('sync-status', '正在与中继同步…');
+    } else if (s.lastError) {
+      feedback('sync-status', '最近同步失败：' + s.lastError, true);
+    } else {
+      feedback('sync-status', '已开启，仅同步 Bot 身份、勾选技能和通用记忆。');
+    }
+    if (enabled) {
+      const summary = s.lastSummary ? s.lastSummary.bots + ' 个伙伴 · ' + s.lastSummary.memories + ' 条通用记忆' : '等待首次同步';
+      $('sync-meta').innerHTML =
+        '<dt>中继地址</dt><dd>' + html(s.relayOrigin) + '</dd>' +
+        '<dt>同步组标识</dt><dd><code>' + html(s.vaultId || '—') + '</code></dd>' +
+        '<dt>云端版本</dt><dd>' + html(s.lastVersion ? 'v' + s.lastVersion : '尚未上传') + '</dd>' +
+        '<dt>最近同步</dt><dd>' + html(s.lastSyncedAt ? dateTime(s.lastSyncedAt) : '—') + '</dd>' +
+        '<dt>同步内容</dt><dd>' + html(summary) + '</dd>';
+    } else {
+      $('sync-meta').replaceChildren();
+    }
+  }
+
+  async function loadSync(signal) {
+    syncState = undefined;
+    confirmingSyncDisable = false;
+    clearSyncKey();
+    feedback('sync-feedback');
+    feedback('sync-status', '正在读取同步状态…');
+    renderSync();
+    try {
+      const next = await request('/bot-sync', undefined, signal);
+      if (signal.aborted) return;
+      syncState = next;
+      renderSync();
+    } catch (error) {
+      if (!signal.aborted) feedback('sync-status', error.message, true);
+    }
+  }
+
+  async function runSyncAction(path, data, message) {
+    if (syncBusy) return null;
+    const signal = scope.signal;
+    syncBusy = true;
+    feedback('sync-feedback');
+    renderSync();
+    try {
+      const next = await request(path, data, signal);
+      if (signal.aborted) return null;
+      syncState = next;
+      if (next.key) revealedKey = next.key;
+      confirmingSyncDisable = false;
+      renderSync();
+      feedback('sync-feedback', message);
+      void refreshWorkbench?.();
+      return next;
+    } catch (error) {
+      if (!signal.aborted) feedback('sync-feedback', error.message, true);
+      return null;
+    } finally {
+      syncBusy = false;
+      if (!signal.aborted) renderSync();
+    }
+  }
+
+  $('sync-create').onclick = () => void runSyncAction('/bot-sync/create', {}, '已创建同步组并完成首次上传。请复制并保存同步密钥。');
+  $('sync-join-form').onsubmit = async event => {
+    event.preventDefault();
+    const key = $('sync-join-key').value.trim();
+    if (!key) return;
+    const joined = await runSyncAction('/bot-sync/join', { key }, '已加入同步组并完成合并同步。');
+    if (joined) $('sync-join-key').value = '';
+  };
+  $('sync-now').onclick = () => void runSyncAction('/bot-sync/now', {}, '同步完成。');
+  $('sync-reveal-key').onclick = async () => {
+    if (revealedKey) { clearSyncKey(); renderSync(); return; }
+    const signal = scope.signal;
+    syncBusy = true;
+    renderSync();
+    try {
+      const { key } = await request('/bot-sync/key', undefined, signal);
+      if (signal.aborted) return;
+      revealedKey = key;
+      renderSync();
+    } catch (error) {
+      if (!signal.aborted) feedback('sync-feedback', error.message, true);
+    } finally {
+      syncBusy = false;
+      if (!signal.aborted) renderSync();
+    }
+  };
+  $('sync-copy-key').onclick = async () => {
+    const signal = scope.signal;
+    try {
+      let key = revealedKey;
+      if (!key) {
+        ({ key } = await request('/bot-sync/key', undefined, signal));
+        if (signal.aborted) return;
+      }
+      await copy(key);
+      feedback('sync-feedback', '已复制同步密钥。');
+    } catch (error) {
+      if (!signal.aborted) feedback('sync-feedback', error.message, true);
+    }
+  };
+  $('sync-disable-ask').onclick = () => { confirmingSyncDisable = true; renderSync(); $('sync-disable-cancel').focus(); };
+  $('sync-disable-cancel').onclick = () => { confirmingSyncDisable = false; renderSync(); $('sync-disable-ask').focus(); };
+  $('sync-disable-confirm').onclick = async () => {
+    clearSyncKey();
+    await runSyncAction('/bot-sync/disable', {}, '已停用 Bot 同步。');
+  };
+
   return function show(section) {
-    const next = section == null ? undefined : isDesktop && ['connection', 'devices'].includes(section) ? section : 'general';
+    const next = section == null ? undefined : isDesktop && ['connection', 'devices', 'sync'].includes(section) ? section : 'general';
     if (next === page) return;
+    if (page === 'sync') clearSyncKey();
     scope?.abort();
     clearTimeout(timer);
     scope = new AbortController();
@@ -407,6 +550,7 @@ export function createSettings({ $, api, html, dateTime, refreshName }) {
     }
     if (page === 'general' && isWindowsDesktop) void loadStartup(scope.signal);
     if (page === 'connection') void loadConnection(scope.signal);
+    if (page === 'sync') void loadSync(scope.signal);
     if (page === 'devices') {
       devices = editing = confirmingRevoke = undefined;
       command = confirmingDisable = false;

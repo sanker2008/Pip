@@ -123,7 +123,7 @@ internal sealed partial class ControlPanel : Form
         ClientSize = new Size(730, 490);
 
         var brandMark = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom };
-        using (Stream mark = typeof(ControlPanel).Assembly.GetManifestResourceStream("CodexLink.Mark.png"))
+        using (Stream mark = typeof(ControlPanel).Assembly.GetManifestResourceStream("Pip.Mark.png"))
         using (Image image = Image.FromStream(mark))
         {
             brandMark.Image = new Bitmap(image);
@@ -308,7 +308,7 @@ internal sealed partial class ControlPanel : Form
 
     private static Bitmap LoadNavigationIcon(string name)
     {
-        using (Stream asset = typeof(ControlPanel).Assembly.GetManifestResourceStream("CodexLink.Icons." + name + ".png"))
+        using (Stream asset = typeof(ControlPanel).Assembly.GetManifestResourceStream("Pip.Icons." + name + ".png"))
         using (Image source = Image.FromStream(asset))
             return new Bitmap(source);
     }

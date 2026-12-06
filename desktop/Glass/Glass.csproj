@@ -15,7 +15,7 @@
     <SelfContained>true</SelfContained>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DefaultLanguage>zh-CN</DefaultLanguage>
-    <AssemblyName>CodexLink.Glass</AssemblyName>
+    <AssemblyName>Pip.Glass</AssemblyName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>

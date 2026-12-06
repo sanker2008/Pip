@@ -1,7 +1,7 @@
 import { createForms } from './pip-forms.js';
 import { createSettings } from './pip-settings.js';
 import { icon, setWorkspacePage, workspaceNav } from './workspace.js';
-import { avatarPath, botActivity, createMonsterWorkbench, restPeriod } from './monster-workbench.js';
+import { avatarPath, botActivity, createMonsterWorkbench, restPeriod, workbenchSummary } from './monster-workbench.js';
 import { applyAvatarBackgrounds, avatarBackground, avatarPresets } from './avatar-presets.js';
 import { createMemoryPanel } from './bot-memory.js';
 
@@ -12,7 +12,7 @@ const isDesktop = navigator.userAgent.includes('PipDesktop/1.0') && !remote;
 const engineOf = bot => bot?.engine === 'antigravity' ? 'antigravity' : 'codex';
 const engineLabel = bot => engineOf(bot) === 'antigravity' ? 'Antigravity' : 'Codex';
 const emptyCatalog = () => ({models:[],skills:[],workspace:'',timeZone:''});
-const newEngineState = () => ({catalog:emptyCatalog(),projects:[],catalogError:'',projectsError:''});
+const newEngineState = () => ({catalog:emptyCatalog(),catalogLoaded:false,projects:[],catalogError:'',projectsError:''});
 const state = {
   data: { bots: [], tasks: [], bindings: [], runs: [] },
   engines: {codex:newEngineState(),antigravity:newEngineState()}, online: false, paired: false,
@@ -41,6 +41,7 @@ const catalogJobs = new Map();
 let seq = 0;
 let currentPage;
 let landingPage = 'team';
+let drawerOpen = false;
 const filters = {
   runs: {query:'', status:'all', labels:[['all','全部'],['active','进行中'],['completed','已完成'],['failed','执行失败'],['interrupted','已停止']]},
   team: {query:'', status:'all', labels:[['all','全部'],['active','工作中'],['idle','待命']]},
@@ -64,6 +65,7 @@ async function api(path, method = 'GET', body, signal) {
 }
 function gate(needPair, message = '') {
   document.body.classList.remove('cave-home');
+  drawerOpen = false;
   state.online = false;
   state.paired = false;
   refreshRequest?.abort();
@@ -246,11 +248,19 @@ function botProfile(bot, planId) {
     '<section><h3>最近运行</h3><div class="sheet">' + (runs || empty('这位伙伴还没有运行记录。')) + '</div></section>' +
     (jobs ? '<section><h3>已有计划</h3>' + jobs + '</section>' : '') +
     '<section><h3>工作说明</h3><pre class="result">' + html(bot.instructions || '尚未填写。') + '</pre></section>' +
-    (bot.skills.length ? '<section><h3>技能</h3><div class="taglist">' + bot.skills.map(s => chip(s)).join('') + '</div></section>' : '') + '</div>';
+    (() => {
+      if (!bot.skills.length) return '';
+      const codexCatalog = engineOf(bot) === 'codex' ? state.engines.codex : null;
+      if (codexCatalog && !codexCatalog.catalogLoaded && !codexCatalog.catalogError) void loadCatalog('codex');
+      const installed = codexCatalog?.catalogLoaded && !codexCatalog.catalogError
+        ? new Set(codexCatalog.catalog.skills.map(skill => skill.name)) : null;
+      return '<section><h3>技能</h3><div class="taglist">' + bot.skills.map(s =>
+        installed && !installed.has(s) ? chip(s + ' · 本机未安装', 'missing') : chip(s)).join('') + '</div></section>';
+    })() + '</div>';
 }
 const rendered = new Map();
 function update(id, markup) {
-  if (rendered.get(id) === markup) return;
+  if (rendered.get(id) === markup) return false;
   rendered.set(id,markup);
   const node = $(id);
   const active = document.activeElement;
@@ -263,6 +273,7 @@ function update(id, markup) {
   if (focusKey) node.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]')?.focus({preventScroll:true});
   else if (href) node.querySelector('a[href="' + CSS.escape(href) + '"]')?.focus({preventScroll:true});
   else if (key) node.querySelector('[data-action="' + CSS.escape(key) + '"][data-id="' + CSS.escape(dataId) + '"]')?.focus({preventScroll:true});
+  return true;
 }
 function locationView() {
   const [route,id,planId] = location.hash.slice(1).split('/');
@@ -276,6 +287,17 @@ function locationView() {
   }
   if (route === 'runs' || route === 'settings') return {page:route,id};
   return {page:landingPage};
+}
+function syncDrawer(teamHome) {
+  const aside = $('workbench-aside');
+  const toggle = $('drawer-toggle');
+  const open = Boolean(teamHome && drawerOpen);
+  aside.hidden = !teamHome;
+  aside.dataset.open = open ? 'true' : 'false';
+  toggle.hidden = !teamHome;
+  toggle.dataset.open = open ? 'true' : 'false';
+  toggle.setAttribute?.('aria-expanded', String(open));
+  toggle.setAttribute?.('aria-label', open ? '收起任务抽屉' : '展开任务抽屉');
 }
 function draw(navigate=false) {
   if (!state.paired) return;
@@ -318,20 +340,24 @@ function draw(navigate=false) {
   const selected = id ? entries.find(entry => encodeURIComponent(entry.id) === id) : page === 'team' ? undefined : visible[0];
   const hasDetail = Boolean(selected);
   const teamHome = page === 'team' && !hasDetail;
+  if (!teamHome) drawerOpen = false;
   document.body.classList.toggle('cave-home', teamHome);
   $('board').dataset.page = page;
   $('board').classList.toggle('team-home', teamHome);
   $('board').classList.toggle('team-detail', page === 'team' && hasDetail);
-  $('team-overview').hidden = !teamHome;
+  const overviewMarkup = teamHome ? monsters.overview() : '';
+  $('team-overview').hidden = !overviewMarkup;
   $('talent-market').hidden = !teamHome;
-  $('workbench-aside').hidden = !teamHome;
-  $('collection-heading').hidden = !teamHome;
+  $('collection-heading').hidden = true;
   $('board-layout').classList.toggle('team-layout', teamHome);
   if (teamHome) {
-    update('team-overview', monsters.overview());
+    if (overviewMarkup) update('team-overview', overviewMarkup);
     update('talent-market', monsters.market());
-    update('workbench-aside', roomList() + monsters.sidebar());
+    update('workbench-aside', '<div class="cave-drawer-head"><button type="button" class="cave-drawer-close" data-action="drawer-close" aria-label="收起抽屉">' + icon('x') + '</button></div><div class="cave-drawer-body">' + roomList() + monsters.sidebar() + '</div>');
+    const summary = workbenchSummary(state.data);
+    update('drawer-toggle', icon(drawerOpen ? 'chevron-right' : 'chevron-left') + (summary.active ? '<span class="cave-drawer-badge' + (summary.waiting ? ' waiting' : '') + '">' + summary.active + '</span>' : ''));
   }
+  syncDrawer(teamHome);
   $('board-layout').dataset.selected = id && hasDetail ? 'true' : 'false';
   $('inspector').hidden = !hasDetail;
   $('board-layout').classList.toggle('has-detail',hasDetail);
@@ -340,14 +366,17 @@ function draw(navigate=false) {
     $('search').value = filter.query;
     $('search').placeholder = page === 'team' ? '搜索伙伴、引擎或技能' : '搜索名称、伙伴或项目';
   }
-  const primary = page === 'team' ? (bots.length >= 2 ? action('发起群聊','group-new','') : '') + action('＋ 添加伙伴','bot-new','','primary') :
+  const primary = page === 'team' ? (bots.length >= 2 ? action('群聊','group-new','') : '') + action(teamHome ? '＋ 伙伴' : '＋ 添加伙伴','bot-new','','primary') :
     '';
+  const refreshBtn = teamHome
+    ? '<button type="button" class="refresh-button icon-only" data-action="refresh-view" aria-label="刷新" title="刷新">' + icon('refresh') + '</button>'
+    : action('刷新','refresh-view','','refresh-button');
   const title = pageNames[page];
   const subtitle = teamHome ? '' : page === 'team' ? '查看伙伴配置、项目会话和工作记录。' :
     '查看任务进度、执行结果和交付文件。';
   update('page-heading','<div class="page-breadcrumb"><span>Pip</span><span aria-hidden="true">/</span>' + pageNames[page] + '</div>' +
     '<header class="page-head"><div class="page-title"><h1 tabindex="-1">' + title + '</h1>' + (subtitle ? '<p>' + subtitle + '</p>' : '') + '</div>' +
-    '<div class="actions">' + action('刷新','refresh-view','','refresh-button') + primary + '</div></header>');
+    '<div class="actions">' + refreshBtn + primary + '</div></header>');
   update('status-filters',filter.labels.map(([value,label]) =>
     '<button type="button" data-action="filter" data-id="' + value + '" aria-pressed="' + (filter.status === value) + '">' +
     label + '</button>').join(''));
@@ -362,6 +391,7 @@ function draw(navigate=false) {
     action('清除筛选','clear-filters','') + '</div>' : page === 'runs' ? '<div class="empty-state">' + icon('terminal') +
     '<h2>还没有运行记录</h2><p>在对话里给伙伴交代工作后，可以在这里查看进度和结果。</p><a class="button" href="#team">前往工作台</a></div>' : monsters.empty();
   update('content',teamHome ? monsters.scene(visible,emptyState,filter.status + ':' + query) : rows ? '<div class="record-list">' + rows + '</div>' : emptyState);
+  if (teamHome) monsters.placeMarket($('talent-market'));
   if (!selected) {
     forms.clearDetail();
   } else {
@@ -389,7 +419,7 @@ async function loadCatalog(engine='codex', force=false) {
   const job = Promise.allSettled([catalogRequest,projectsRequest]).then(([catalog,projects]) => {
     if (!state.paired || job !== catalogJobs.get(engine)) return;
     const context = state.engines[engine];
-    if (catalog.status === 'fulfilled') context.catalog = catalog.value;
+    if (catalog.status === 'fulfilled') { context.catalog = catalog.value; context.catalogLoaded = true; }
     if (projects.status === 'fulfilled') context.projects = projects.value.projects;
     context.catalogError = catalog.status === 'rejected' ? catalog.reason.message : '';
     context.projectsError = projects.status === 'rejected' ? projects.reason.message : '';
@@ -521,7 +551,7 @@ const forms = createForms({state,html,api,wb,idPath,chat,byId,botName,projectLab
     $('content').querySelector('[data-focus-key="identity-' + CSS.escape(id) + '"]')?.focus();
   }});
 let memoryPanel;
-const showSettings = createSettings({ $, api, html, dateTime, refreshName: presence });
+const showSettings = createSettings({ $, api, html, dateTime, refreshName: presence, refreshWorkbench: () => refresh(true) });
 workspaceNav(locationView().page);
 $('desktop-restart').onclick = () => {
   stopDesktopStatus();
@@ -536,9 +566,21 @@ $('search').addEventListener('input',event => {
   draw();
 });
 document.addEventListener('click', async event => {
+  if (drawerOpen && !$('workbench-aside').contains(event.target) && !$('drawer-toggle').contains(event.target)) {
+    drawerOpen = false;
+    draw();
+  }
   const el = event.target.closest('button[data-action]');
   if (!el) return;
   const {action:name,id} = el.dataset;
+  if (name === 'drawer-toggle') {
+    drawerOpen = !drawerOpen;
+    return draw();
+  }
+  if (name === 'drawer-close') {
+    drawerOpen = false;
+    return draw();
+  }
   if (name === 'cave-page') {
     monsters.movePage(id === '-1' ? -1 : 1);
     draw();
@@ -602,10 +644,26 @@ window.addEventListener('pagehide', () => {
   const body = new Blob([JSON.stringify({ viewId, sequence: ++seq, online: false })], { type: 'application/json' });
   navigator.sendBeacon('./api/presence', body);
 });
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && drawerOpen) {
+    drawerOpen = false;
+    draw();
+  }
+});
 document.addEventListener('visibilitychange',() => {
   if (!document.hidden) { if (!refreshRequest) void refresh(); void presence(); }
 });
 setInterval(() => { if (!document.hidden && state.paired && !refreshRequest) void refresh(); },4500);
 setInterval(presence,10000);
+setInterval(() => {
+  if (document.hidden || !state.paired || $('talent-market').hidden) return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+  monsters.hopMarket($('talent-market'));
+}, 3400);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => {
+    if ($('board').classList?.contains?.('team-home')) monsters.placeMarket($('talent-market'));
+  }).observe($('talent-market'));
+}
 if (remote && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 void refresh();

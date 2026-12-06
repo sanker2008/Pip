@@ -431,8 +431,9 @@ test('an older project chat with no recorded run keeps the latest Bot settings w
   const active = await api('POST', '/bindings', { botId: bot.id });
   assert.deepEqual(active.previousThreadIds, [original.threadId, replacement.threadId]);
   const patch = { model: 'updated-model', skills: ['rewrite'], instructions: '从第三幕开始改稿。' };
-  await api('PATCH', '/bots/' + bot.id, patch);
-  assert.deepEqual(new Workbench(options).botForThread(original.threadId), { ...bot, ...patch });
+  const updated = await api('PATCH', '/bots/' + bot.id, patch);
+  assert.deepEqual(updated, { ...bot, ...patch, revision: 2 });
+  assert.deepEqual(new Workbench(options).botForThread(original.threadId), updated);
   assert.equal(work.botForThread(randomUUID()), null);
   await api('DELETE', '/bots/' + bot.id);
   assert.equal(work.botForThread(original.threadId), null);

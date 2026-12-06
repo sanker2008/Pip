@@ -13,21 +13,7 @@ if (-not $SharedBackend -and (Get-Command node -ErrorAction SilentlyContinue)) {
     if ($LASTEXITCODE -ne 2) { throw 'Could not stop the Pip web service.' }
 }
 $project = Get-Item -LiteralPath $PSScriptRoot
-$roots = @($project.FullName)
-$alternateName = switch ($project.Name) {
-    'codex-link' { 'codex-lan' }
-    'codex-lan' { 'codex-link' }
-}
-if ($alternateName) {
-    $alternate = Get-Item -LiteralPath (Join-Path $project.Parent.FullName $alternateName) -ErrorAction SilentlyContinue
-    if ($alternate -and (
-        ($project.LinkType -eq 'Junction' -and $project.Target -contains $alternate.FullName) -or
-        ($alternate.LinkType -eq 'Junction' -and $alternate.Target -contains $project.FullName)
-    )) {
-        $roots += $alternate.FullName
-    }
-}
-$entryPoints = ($roots | ForEach-Object { [regex]::Escape((Join-Path $_ 'server.mjs')) }) -join '|'
+$entryPoints = [regex]::Escape((Join-Path $project.FullName 'server.mjs'))
 $processes = if ($SharedBackend) {
     $state = Join-Path $PSScriptRoot ('.runtime/web-' + $Port + '.json')
     if (Test-Path -LiteralPath $state -PathType Leaf) {

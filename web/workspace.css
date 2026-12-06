@@ -46,6 +46,7 @@
   --shadow: 0 1px 3px #0003;
 }
 *, *::before, *::after { box-sizing: border-box; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 [hidden] { display: none !important; }
 body { margin: 0; color: var(--ink); background: var(--canvas); }
 :where(a, button, input, textarea, select, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
@@ -53,7 +54,7 @@ body { margin: 0; color: var(--ink); background: var(--canvas); }
 .workspace-rail {
   position: sticky; top: 0; height: 100dvh; min-height: 0; z-index: 2;
   display: flex; flex-direction: column; gap: 18px; padding: 28px 16px 16px;
-  border-inline-end: 1px solid var(--line); background: var(--surface);
+  border: 0; background: var(--surface);
 }
 .workspace-brand { display: flex; align-items: center; gap: 10px; padding-inline: 4px; color: var(--ink); font-size: 25px; font-weight: 760; letter-spacing: -.045em; text-decoration: none; }
 .workspace-brand img { display: block; flex: none; object-fit: contain; }
@@ -73,7 +74,7 @@ body { margin: 0; color: var(--ink); background: var(--canvas); }
 .workspace-pages a[aria-current="page"] { background: var(--lime); color: var(--on-lime); font-weight: 680; }
 .workspace-icon { display: inline-block; vertical-align: middle; width: 18px; height: 18px; flex: none; }
 .workspace-utility { margin-top: auto; padding-top: 16px; }
-.workspace-companion { display: flex; align-items: center; gap: 8px; padding: 12px 9px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
+.workspace-companion { display: flex; align-items: center; gap: 8px; padding: 12px 9px; border: 0; border-radius: 12px; background: var(--soft); }
 .workspace-companion img { display: block; flex: none; object-fit: contain; }
 .workspace-companion p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.8; }
 .workspace-connection {
@@ -95,8 +96,9 @@ body { margin: 0; color: var(--ink); background: var(--canvas); }
   .workspace-frame { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
   .workspace-rail {
     position: fixed; inset: auto 0 0; height: auto; display: block; padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
-    border: 0; border-top: 1px solid var(--line);
+    border: 0; box-shadow: 0 -2px 14px #1528200d;
   }
+  :root[data-theme="dark"] .workspace-rail { box-shadow: 0 -2px 14px #00000038; }
   .workspace-rail .workspace-brand, .workspace-connection, .workspace-caption, .workspace-companion { display: none; }
   .workspace-pages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; min-height: 60px; }
   .workspace-pages a { flex-direction: column; justify-content: center; gap: 3px; padding: 4px 1px; min-height: 52px; font-size: 10px; }

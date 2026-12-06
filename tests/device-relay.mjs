@@ -17,7 +17,7 @@ assert.equal(readPairingInvite(Buffer.from(JSON.stringify({ invite: exampleInvit
 for (const invalid of ['', 'null', '{}', '{"invite":42}']) assert.equal(readPairingInvite(invalid), null);
 
 const ids = [0, 1].map(() => randomBytes(8).toString('hex'));
-let origin = process.env.CLINK_TEST_ORIGIN,
+let origin = process.env.PIP_TEST_ORIGIN,
   relay;
 const devices = [];
 const original = await sharp(randomBytes(2048 * 2048 * 3), { raw: { width: 2048, height: 2048, channels: 3 } }).png().toBuffer();
@@ -216,8 +216,8 @@ try {
       env: {
         ...process.env,
         PORT: String(port),
-        CLINK_COOKIE_KEY: randomBytes(32).toString('hex'),
-        CLINK_PUBLIC_ORIGIN: origin,
+        PIP_RELAY_COOKIE_KEY: randomBytes(32).toString('hex'),
+        PIP_RELAY_ORIGIN: origin,
       },
       stdio: 'inherit',
     });
@@ -247,7 +247,7 @@ try {
   const port = reservation.address().port;
   await new Promise(resolve => reservation.close(resolve));
   const gateway = fork(new URL('../lib/web-gateway.mjs', import.meta.url), [lan, String(port), serviceSocket(a.id)],
-    { env: { ...process.env, CODEX_LINK_GATEWAY_TOKEN: 'test' } });
+    { env: { ...process.env, PIP_GATEWAY_TOKEN: 'test' } });
   try {
     await until(async () => (await fetch('http://' + lan + ':' + port + '/')).ok);
     const monsterModule = await fetch('http://' + lan + ':' + port + '/monster-workbench.js');

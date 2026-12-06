@@ -182,7 +182,7 @@ test('HTTP thread lists expose pagination while keeping legacy clients compatibl
   await writeFile(join(directory, 'agy-threads-' + port + '.json'), JSON.stringify({ version: 1, threads }));
   const backend = spawn(process.execPath, ['--import', './tests/fixtures/tail-network.mjs', 'server.mjs',
     '--host', '127.0.0.1', '--port', String(port), '--workspace', directory, '--codex', join(directory, 'no-codex')], {
-    env: { ...process.env, PIP_RUNTIME_DIR: directory, CODEX_LINK_INITIAL_PIN: '12345678' },
+    env: { ...process.env, PIP_RUNTIME_DIR: directory, PIP_INITIAL_PIN: '12345678' },
     stdio: 'ignore', windowsHide: true,
   });
   const closed = once(backend, 'exit');

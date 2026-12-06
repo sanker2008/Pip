@@ -8,6 +8,7 @@ os.networkInterfaces = () => ({ ...interfaces(), Tailscale: [
   { family: 'IPv4', address: '100.64.1.2', internal: false, netmask: '255.255.255.255' },
 ] });
 syncBuiltinESMExports();
+const tailLoopback = process.platform === 'darwin' ? '::1' : '127.0.0.2';
 const listen = Server.prototype.listen;
 Server.prototype.listen = function(options, ...args) {
   if (options?.host !== '100.64.1.2') return listen.call(this, options, ...args);
@@ -21,5 +22,5 @@ Server.prototype.listen = function(options, ...args) {
     const actual = bound();
     return actual && { ...actual, address: '100.64.1.2' };
   };
-  return listen.call(this, { ...options, host: '127.0.0.2' }, ...args);
+  return listen.call(this, { ...options, host: tailLoopback, ipv6Only: tailLoopback === '::1' }, ...args);
 };
