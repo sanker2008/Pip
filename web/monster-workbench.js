@@ -219,15 +219,16 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, b
       '" href="' + href + '" aria-label="查看' + html(bot.name) + '的工位" title="' + html(bot.instructions || bot.name) + '">' +
       '<span class="station-bubble" aria-hidden="true">' + symbol + '</span>' +
       (sprite ? '<img src="' + sprite + '" alt="" width="256" height="256" decoding="async">' : botAvatar(bot)) + '</a>' +
-      '<div class="cave-desk" aria-hidden="true"><img class="cave-bench" src="./scene/workbench.webp" alt="" width="512" height="512" decoding="async">' +
-      '<i class="cave-task-light"></i></div></div>' +
+      '<div class="cave-desk"><img class="cave-bench" src="./scene/workbench.webp" alt="" width="512" height="512" decoding="async" aria-hidden="true">' +
+      '<i class="cave-task-light" aria-hidden="true"></i>' +
       '<div class="cave-nameplate"><div class="cave-name-line"><a data-focus-key="profile-' + html(bot.id) + '" href="' + href +
-      '" title="' + html(bot.name) + '"><h3>' + html(bot.name) + '</h3></a></div>' +
-      '<div class="cave-station-actions">' + action('对话', 'room-new', bot.id, 'cave-assign') +
+      '" title="' + html(bot.name) + '"><h3>' + html(bot.name) + '</h3></a></div></div>' +
+      '<div class="cave-desk-status">' +
       (activity.run ? '<a class="cave-task-slip ' + activity.kind + '" href="#runs/' + encodeURIComponent(activity.run.id) +
         '" title="' + html(activity.run.title) + '" aria-label="' + html(label + '：' + activity.run.title) + '">' +
         (activity.kind === 'waiting' ? icon('alert-circle') : icon('terminal')) + '<span>' + html(label) + '</span>' +
-        icon('arrow-right') + '</a>' : badge(label, activity.kind)) + '</div></div></article>';
+        '</a>' : badge(label, activity.kind)) + '</div></div></div>' +
+      '<div class="cave-station-actions">' + action('对话', 'room-new', bot.id, 'cave-assign') + '</div></article>';
   }
 
   function scene(bots, emptyMarkup, key = '') {

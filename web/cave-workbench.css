@@ -53,10 +53,10 @@
 .team-home .status-filters button { min-height:27px; padding:3px 11px; font-size:11px; }
 .team-home .board-layout.team-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; align-items:start; margin-top:4px; }
 .cave-world { min-width:0; position:relative; }
-.cave-stations { display:grid; grid-template-columns:repeat(auto-fit,minmax(0,152px)); justify-content:start; gap:16px 8px; padding:24px 0 0; align-items:start; }
+.cave-stations { display:grid; grid-template-columns:repeat(auto-fit,minmax(0,112px)); justify-content:start; gap:16px 4px; padding:24px 0 0; align-items:start; }
 .cave-station { position:relative; width:100%; min-width:0; isolation:isolate; }
 .cave-station-scene { position:relative; height:144px; }
-.cave-character { display:block; position:absolute; width:76px; max-width:60%; height:76px; top:-8px; left:50%; translate:-50% 0; z-index:1; color:var(--ink); transform-origin:50% 90%; border-radius:40%; outline-offset:2px; }
+.cave-character { display:block; position:absolute; width:76px; max-width:100%; height:76px; top:-8px; left:50%; translate:-50% 0; z-index:1; color:var(--ink); transform-origin:50% 90%; border-radius:40%; outline-offset:2px; }
 .cave-character img { display:block; width:100%; height:100%; object-fit:contain; filter:drop-shadow(0 6px 3px #3d382622); }
 .cave-character:hover { transform:translateY(-3px); }
 .cave-portrait { display:grid; place-items:center; }
@@ -68,22 +68,21 @@
 .cave-station[data-status="idle"] .cave-task-light { background:#b1ad98; box-shadow:none; }
 .cave-station[data-status="queued"] .cave-task-light { background:#c9b278; box-shadow:none; }
 .cave-station[data-status="waiting"] .cave-task-light { background:#e39b3d; box-shadow:0 0 12px #ffc96d; }
-.cave-nameplate { position:relative; z-index:4; width:100%; min-width:0; padding:0 4px; color:var(--ink); text-shadow:var(--cave-text-shadow); }
-.cave-name-line { display:flex; align-items:center; justify-content:center; }
-.cave-name-line > a { color:var(--ink); text-decoration:none; min-width:0; }
-.cave-name-line h3 { margin:0; font-size:13px; font-weight:750; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cave-nameplate { position:absolute; z-index:4; left:15%; top:35%; width:70%; min-width:0; translate:0 -50%; color:#fff3d6; text-shadow:0 1px 2px #3e1c0b,0 0 3px #3e1c0b; pointer-events:auto; }
+.cave-name-line { display:flex; align-items:center; justify-content:center; min-width:0; }
+.cave-name-line > a { display:flex; align-items:center; justify-content:center; width:100%; min-width:0; min-height:24px; color:inherit; text-decoration:none; }
+.cave-name-line h3 { margin:0; font-size:11px; line-height:14px; font-weight:750; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cave-name-line a:hover h3 { text-decoration:underline; text-underline-offset:3px; }
-.cave-nameplate .monster-status { font-size:9px; padding:0; gap:3px; flex:none; background:transparent; color:var(--ink); }
-.cave-station-actions { display:flex; align-items:center; justify-content:center; gap:12px; margin-top:0; }
+.cave-desk-status { position:absolute; z-index:4; left:18%; top:61%; width:64%; min-height:24px; display:flex; align-items:center; justify-content:center; translate:0 -50%; color:#fff3d6; text-shadow:0 1px 2px #3e1c0b; pointer-events:auto; }
+.cave-desk-status .monster-status { font-size:9px; padding:0; gap:3px; flex:none; background:transparent; color:inherit; }
+.cave-desk-status .monster-status i { width:4px; height:4px; }
+.cave-station-actions { display:flex; align-items:center; justify-content:center; margin-top:0; }
 .cave-station-actions .cave-assign { min-height:32px; padding:2px 0; font-size:10px; background:transparent; color:var(--ink); border:0; text-shadow:var(--cave-text-shadow); }
-.cave-station-actions > a { display:flex; align-items:center; gap:3px; font-size:10px; text-decoration:none; min-height:32px; }
 .cave-station-actions :is(button,a):hover { text-decoration:underline; text-underline-offset:3px; }
-.cave-station-actions .workspace-icon { width:12px; height:12px; }
-.cave-task-slip { display:flex; align-items:center; gap:3px; padding:4px 0; min-height:32px; min-width:0; font-size:10px; text-decoration:none; color:var(--ink); text-shadow:var(--cave-text-shadow); }
-.cave-task-slip > span { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.cave-task-slip .workspace-icon { width:13px; height:13px; }
-.cave-task-slip.waiting { color:#704014; font-weight:650; }
-:root[data-theme="dark"] .cave-task-slip.waiting { color:#ffd594; }
+.cave-task-slip { display:flex; align-items:center; justify-content:center; gap:3px; width:100%; min-height:24px; min-width:0; padding:0; font-size:9px; line-height:14px; text-decoration:none; color:inherit; text-shadow:inherit; }
+.cave-task-slip > span { white-space:nowrap; }
+.cave-task-slip .workspace-icon { width:11px; height:11px; flex:none; }
+.cave-task-slip.waiting { color:#ffe09b; font-weight:650; }
 .cave-task-slip:hover { text-decoration:underline; text-underline-offset:3px; }
 .cave-room-footer { display:flex; justify-content:center; margin:12px 0 0; min-height:38px; color:var(--ink); font-size:10px; }
 .cave-pager { display:flex; align-items:center; gap:8px; padding:3px; text-shadow:var(--cave-text-shadow); }
@@ -180,7 +179,6 @@
   :root { --rail-width:82px; }
   .workspace-rail { padding-inline:7px; }
   #board.team-home { padding-inline:24px; }
-  .cave-nameplate .monster-status { font-size:9px; }
 }
 @media(max-width:760px) {
   .workspace-rail { padding:0 max(4px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px,env(safe-area-inset-left)); }
@@ -203,14 +201,12 @@
   .team-home .search-field input { font-size:10px; }
   .team-home .status-filters { margin:0; padding:1px; }.team-home .status-filters button { font-size:10px; padding:3px 7px; min-height:27px; }
   .team-home .board-layout.team-layout { grid-template-columns:minmax(0,1fr); gap:0; }
-  .cave-stations { grid-template-columns:repeat(auto-fit,minmax(0,144px)); }
+  .cave-stations { grid-template-columns:repeat(auto-fit,minmax(0,100px)); }
   .cave-station-scene { height:120px; }
   .cave-character { width:64px; height:64px; }
   .cave-desk { width:96px; top:20px; }
-  .cave-name-line h3 { font-size:12px; }
-  .cave-nameplate .monster-status { font-size:8px; padding:1px 4px; }.cave-nameplate .monster-status i { width:4px; height:4px; }
-  .cave-station-actions .cave-assign, .cave-station-actions > a { min-height:30px; font-size:10px; }
-  .cave-task-slip .workspace-icon { width:11px; height:11px; }
+  .cave-name-line h3 { font-size:10px; }
+  .cave-station-actions .cave-assign { min-height:30px; }
   .cave-task-light { width:6px; height:6px; }
   .cave-vacant .empty-state { padding-inline:14px; }
 }
