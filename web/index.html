@@ -31,6 +31,7 @@
     <aside class="sidebar">
       <header class="sidebar-head">
         <h1>会话</h1>
+        <select id="thread-grouping" aria-label="会话分组"><option value="project">按项目</option><option value="status">按状态</option></select>
         <button id="new" type="button" class="primary icon-button" aria-label="新会话"><svg class="icon" aria-hidden="true"><use href="./icons.svg#plus"/></svg><span class="new-label">新会话</span></button>
       </header>
       <div class="engine-switch" role="group" aria-label="会话引擎">
@@ -41,6 +42,7 @@
         <input id="thread-search" aria-label="搜索全部最近会话" type="search" placeholder="搜索全部最近会话" autocomplete="off">
       </label>
       <div class="list-tools">
+        <button id="agy-usage-list" class="secondary" type="button" aria-haspopup="dialog" aria-controls="agy-usage-dialog" hidden>查看额度</button>
         <div id="codex-filters" class="tabs" aria-label="会话列表">
           <button id="recent" class="tab" type="button" aria-pressed="true">最近</button>
           <button id="archived" class="tab" type="button" aria-pressed="false">归档</button>
@@ -64,7 +66,7 @@
         <svg class="empty-icon workspace-icon" aria-hidden="true"><use href="./icons.svg#conversation"/></svg>
         <h2>选择一条会话</h2>
         <p id="codex-blank">打开历史会话，或新建一条对话。</p>
-        <p id="agy-blank" hidden>在 <a href="./#team">工作台</a> 打开项目会话后，就可以在这里继续对话。</p>
+        <p id="agy-blank" hidden>打开或新建本机 Antigravity CLI（agy）会话；桌面版会话独立存储，不在此列表。</p>
       </div>
       <div id="conversation" class="conversation" hidden>
         <header class="chat-head">
@@ -75,6 +77,7 @@
           </div>
           <button id="choose-model" class="secondary chat-model" type="button" aria-haspopup="dialog">模型</button>
           <span id="agy-model-status" class="model-status" hidden>跟随 Antigravity</span>
+          <button id="agy-usage-chat" class="secondary chat-model" type="button" aria-label="查看额度" aria-haspopup="dialog" aria-controls="agy-usage-dialog" hidden>额度</button>
           <button id="actions" class="quiet icon-button" type="button" aria-label="会话管理" title="会话管理" aria-haspopup="dialog" aria-controls="manage-dialog"><svg class="icon" aria-hidden="true"><use href="./icons.svg#dots"/></svg></button>
         </header>
         <div id="chat-context" class="chat-context" hidden>
@@ -139,6 +142,17 @@
         <button id="new-create" class="primary" type="submit">创建</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="agy-usage-dialog" aria-labelledby="agy-usage-heading">
+    <div class="quota-panel">
+      <h2 id="agy-usage-heading">Antigravity 剩余额度</h2>
+      <div id="agy-usage-groups"></div>
+      <p id="agy-usage-status" class="status" role="status"></p>
+      <div class="dialog-buttons">
+        <button id="agy-usage-refresh" class="secondary" type="button">刷新额度</button>
+        <button class="primary" type="button" data-close>关闭</button>
+      </div>
+    </div>
   </dialog>
   <dialog id="model-dialog" aria-labelledby="model-heading">
     <form id="model-form">

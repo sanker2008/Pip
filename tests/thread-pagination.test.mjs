@@ -133,7 +133,7 @@ test('Antigravity pagination reaches all history with stable ordering for equal 
   const found = [];
   let cursor = null;
   do {
-    const page = engine.listPage({ cursor });
+    const page = await engine.listPage({ cursor });
     assert.equal(page.boundaryUpdatedAt, page.threads.at(-1).updatedAt);
     found.push(...page.threads);
     cursor = page.cursor;
@@ -141,18 +141,18 @@ test('Antigravity pagination reaches all history with stable ordering for equal 
   assert.deepEqual(found.map(row => row.id), entries.map(row => row.id));
   assert.equal(new Set(found.map(row => row.id)).size, 127);
   assert.ok(found.every(row => !('turns' in row) && row.engine === 'antigravity'));
-  assert.equal(engine.list().threads.length, 20, 'legacy clients keep their bounded response');
+  assert.equal((await engine.list()).threads.length, 20, 'legacy clients keep their bounded response');
 });
 
 test('Antigravity cursors survive newer insertions and deletion of the boundary entry', async t => {
   const entries = Array.from({ length: 103 }, (_, index) => agyThread(index));
   const { open, write } = await agyStore(t, entries);
-  const first = open().listPage();
+  const first = await open().listPage();
   assert.deepEqual(first.threads.map(row => row.id), entries.slice(0, 50).map(row => row.id));
   await write([agyThread(999, { updatedAt: 2_000 }), ...entries.slice(50)]);
-  const second = open().listPage({ cursor: first.cursor });
+  const second = await open().listPage({ cursor: first.cursor });
   assert.deepEqual(second.threads.map(row => row.id), entries.slice(50, 100).map(row => row.id));
-  const last = open().listPage({ cursor: second.cursor });
+  const last = await open().listPage({ cursor: second.cursor });
   assert.deepEqual(last.threads.map(row => row.id), entries.slice(100).map(row => row.id));
   assert.equal(last.cursor, null);
 });
@@ -164,12 +164,12 @@ test('Antigravity rejects malformed or unsupported cursor payloads', async t => 
   for (const cursor of ['', 'not-a-cursor', '0', '*', encoded([2, 10, agyThread(1).id]),
     encoded([1, -1, agyThread(1).id]), encoded([1, 10, 'other-engine']), encoded([1, 10]),
     encoded({ updatedAt: 10, id: agyThread(1).id }), 'x'.repeat(4097)]) {
-    assert.throws(() => engine.listPage({ cursor }), { status: 400 });
+    await assert.rejects(() => engine.listPage({ cursor }), { status: 400 });
   }
-  assert.throws(() => engine.listPage({ limit: 101 }), { status: 400 });
-  assert.deepEqual(engine.listPage().threads, []);
-  assert.equal(engine.listPage().cursor, null);
-  assert.equal(engine.listPage().boundaryUpdatedAt, null);
+  await assert.rejects(() => engine.listPage({ limit: 101 }), { status: 400 });
+  assert.deepEqual((await engine.listPage()).threads, []);
+  assert.equal((await engine.listPage()).cursor, null);
+  assert.equal((await engine.listPage()).boundaryUpdatedAt, null);
 });
 
 test('HTTP thread lists expose pagination while keeping legacy clients compatible', { timeout: 20_000 }, async t => {
@@ -182,7 +182,7 @@ test('HTTP thread lists expose pagination while keeping legacy clients compatibl
   await writeFile(join(directory, 'agy-threads-' + port + '.json'), JSON.stringify({ version: 1, threads }));
   const backend = spawn(process.execPath, ['--import', './tests/fixtures/tail-network.mjs', 'server.mjs',
     '--host', '127.0.0.1', '--port', String(port), '--workspace', directory, '--codex', join(directory, 'no-codex')], {
-    env: { ...process.env, PIP_RUNTIME_DIR: directory, PIP_INITIAL_PIN: '12345678' },
+    env: { ...process.env, PIP_RUNTIME_DIR: directory, PIP_AGY_EXECUTABLE: join(directory, 'no-agy'), PIP_INITIAL_PIN: '12345678' },
     stdio: 'ignore', windowsHide: true,
   });
   const closed = once(backend, 'exit');

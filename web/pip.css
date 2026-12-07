@@ -501,6 +501,21 @@ dialog::backdrop { background: #15282065; }
 }
 #dialog:has(.bot-stepper) .bot-skills input { background: var(--surface); }
 .bot-stepper { display: flex; align-items: baseline; justify-content: center; gap: 10px; padding-bottom: 4px; }
+.bot-step-companion {
+  position: absolute; right: 26px; top: -23px; width: 76px; height: 76px;
+  object-fit: contain; border-radius: 12px; pointer-events: none; transform-origin: 50% 86%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bot-step-companion { animation: bot-companion-sway 2.8s ease-in-out infinite alternate; }
+}
+@keyframes bot-companion-sway {
+  from { transform: rotate(-3deg); }
+  to { transform: rotate(3deg); }
+}
+@media (max-width: 520px) {
+  .bot-stepper:has(.bot-step-companion:not([hidden])) { padding-right: 54px; gap: 4px; }
+  .bot-step-companion { right: 4px; top: -8px; width: 46px; height: 46px; }
+}
 button.bot-step {
   display: inline-flex; align-items: baseline; justify-content: center; gap: 4px; min-height: 30px; padding: 2px 4px;
   border-radius: 6px; border: 0; background: transparent; color: var(--muted); opacity: .62;

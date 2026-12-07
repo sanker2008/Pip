@@ -304,7 +304,7 @@ export function createForms(ctx) {
           [['0', '1', '形象'], ['1', '2', '职责'], ['2', '3', '能力']].map(([idx, num, label]) =>
             '<button type="button" class="bot-step" data-step="' + idx + '" aria-current="false"><b>' + num + '</b><span>' + label + '</span></button>'
           ).join('<span class="bot-step-arrow" aria-hidden="true">→</span>') +
-        '</nav>' +
+        '<img class="bot-step-companion" alt="" hidden></nav>' +
         '<section class="bot-step-pane" data-step-pane="0">' + avatarFields(null, { wizard: true, draftName: draft.name }) + '</section>' +
         '<section class="bot-step-pane" data-step-pane="1" hidden>' +
           '<div class="bot-role-presets" role="group" aria-label="快速角色模板">' +
@@ -526,6 +526,9 @@ export function createForms(ctx) {
       };
       goTo = (target, focusField = true) => {
         step = Math.max(0, Math.min(2, target));
+        const companion = node.querySelector('.bot-step-companion');
+        companion.hidden = step === 0 || !avatar;
+        if (!companion.hidden) companion.src = node.querySelector('.bot-avatar-fields img').src;
         errorBox().textContent = '';
         for (const pane of panes) pane.hidden = Number(pane.dataset.stepPane) !== step;
         for (const btn of stepButtons) {

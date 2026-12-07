@@ -9,6 +9,7 @@ import { Workbench } from './lib/workbench.mjs';
 import { BotMemory, maxMemoryBundleBytes } from './lib/bot-memory.mjs';
 import { BotSync } from './lib/bot-sync.mjs';
 import { AgyConversations } from './lib/agy-conversations.mjs';
+import { createAgyUsageReader } from './lib/agy-usage.mjs';
 import { AgyProjects } from './lib/agy-projects.mjs';
 import { botEngine, threadEngine } from './lib/engines.mjs';
 import { parseArgs, promisify } from 'node:util';
@@ -39,6 +40,7 @@ let listener = selectListener(options.host);
 const port = Number(options.port);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('端口须为 1024 到 65535。');
 const workspace = resolve(options.workspace);
+const readAgyUsage = createAgyUsageReader(workspace);
 if (!(await stat(workspace)).isDirectory()) throw new Error('工作目录须是一个文件夹。');
 
 const compress = promisify(gzip);
@@ -50,7 +52,7 @@ const imageStore = new ImageStore(join(runtimeDirectory, 'images'));
 const conversations = new Conversations(codex, workspace, imageStore);
 const agyProjects = new AgyProjects(runtimeFile('agy-projects', port));
 const antigravity = new AgyConversations({ workspace, file: runtimeFile('agy-threads', port),
-  rootsForProject: id => agyProjects.get(id), imageStore });
+  rootsForProject: id => agyProjects.get(id), listProjects: () => agyProjects.list(), imageStore });
 const runner = engine => engine === 'antigravity' ? antigravity : conversations;
 let activeRelay = await readConnectionSettings().then(relayOrigin).catch(() => {
   console.error('无法读取中继设置');
@@ -422,6 +424,9 @@ async function handle(req, res) {
     await pipeline(handle.createReadStream(), res);
     return;
   }
+  if (path === '/api/workbench/antigravity-usage' && req.method === 'GET') {
+    return json(res, 200, await readAgyUsage(), { 'Cache-Control': 'no-store' });
+  }
   if (path === '/api/workbench/catalog' && req.method === 'GET') {
     return json(res, 200, await runner(queryEngine(url)).catalog(url.searchParams.get('cwd') || workspace));
   }
@@ -482,12 +487,17 @@ async function handle(req, res) {
     const requested = Number(url.searchParams.get('limit') ?? (paged ? 50 : 20));
     const page = { limit: requested, cursor: url.searchParams.get('cursor') };
     if (!paged && !archived && !recentLimits.includes(requested)) throw new HttpError(400, '请选择受支持的会话数量。');
+    let result;
     if (queryEngine(url) === 'antigravity') {
       if (archived) throw new HttpError(405, 'Antigravity 会话暂不支持归档。');
-      return json(res, 200, paged ? antigravity.listPage(page) : antigravity.list(requested));
+      result = paged ? await antigravity.listPage(page) : await antigravity.list(requested);
+    } else {
+      result = paged ? await conversations.listPage(archived, page) : await conversations.list(archived, archived ? 20 : requested);
     }
-    return json(res, 200, await (paged ? conversations.listPage(archived, page) :
-      conversations.list(archived, archived ? 20 : requested)));
+    return json(res, 200, { ...result, threads: result.threads.map(thread => {
+      const bot = workbench.botForThread(thread.id);
+      return bot ? { ...thread, botName: bot.name } : thread;
+    }) });
   }
   if (path === '/api/projects' && req.method === 'POST') {
     const data = await body(req);

@@ -43,7 +43,7 @@ let currentPage;
 let landingPage = 'team';
 let drawerOpen = false;
 const filters = {
-  runs: {query:'', status:'all', labels:[['all','全部'],['active','进行中'],['completed','已完成'],['failed','执行失败'],['interrupted','已停止']]},
+  runs: {query:'', status:'all', labels:[['all','全部'],['attention','等我处理'],['active','进行中'],['completed','已完成'],['failed','执行失败'],['interrupted','已停止']]},
   team: {query:'', status:'all', labels:[['all','全部'],['active','工作中'],['idle','待命']]},
 };
 const pageNames = {room:'对话',runs:'运行记录',team:'工作台',settings:'设置'};
@@ -142,9 +142,15 @@ function row(href, title, sub, flag, selected, leading = '') {
 const chip = (label, kind = '') => '<span class="chip ' + html(kind) + '">' + html(label) + '</span>';
 const sortedRuns = () => [...state.data.runs].sort((a,b) => b.createdAt.localeCompare(a.createdAt));
 const liveRun = run => run.status === 'running' || run.status === 'queued';
+function matchesRunFilter(run, filter) {
+  if (filter === 'attention') return run.status === 'failed' || (liveRun(run) && run.waitingForPermission === true);
+  if (filter === 'active') return liveRun(run);
+  return filter === 'all' || filter === run.status;
+}
 function runRow(run, selected) {
+  const waiting = liveRun(run) && run.waitingForPermission;
   return row(routeId('runs',run.id), run.title, [botName(run.botId),projectLabel(run),dateTime(run.createdAt)].join(' · '),
-    chip(run.waitingForPermission ? '等待授权' : statuses[run.status] || run.status,run.status),selected);
+    chip(waiting ? '等待授权' : statuses[run.status] || run.status,waiting ? 'waiting' : run.status),selected);
 }
 function roomList(botId) {
   const rooms = (state.data.rooms || []).filter(room => !botId || room.botIds.includes(botId)).toReversed();
@@ -330,11 +336,11 @@ function draw(navigate=false) {
   const filter = filters[page];
   const query = filter.query.trim().toLocaleLowerCase();
   const visible = entries.filter(entry => {
-    const status = page === 'team' ? (botActivity(entry.id, state.data.runs).run ? 'active' : 'idle') :
-      liveRun(entry) ? 'active' : entry.status;
+    const matchesStatus = page === 'runs' ? matchesRunFilter(entry, filter.status) :
+      filter.status === 'all' || filter.status === (botActivity(entry.id, state.data.runs).run ? 'active' : 'idle');
     const words = page === 'team' ? [entry.name,engineLabel(entry),entry.model,entry.instructions,...entry.skills] :
       [entry.title,botName(entry.botId),projectLabel(entry)];
-    return (filter.status === 'all' || filter.status === status) && words.join(' ').toLocaleLowerCase().includes(query);
+    return matchesStatus && words.join(' ').toLocaleLowerCase().includes(query);
   });
   // Preserve a deep link even when the target is outside the current filter.
   const selected = id ? entries.find(entry => encodeURIComponent(entry.id) === id) : page === 'team' ? undefined : visible[0];
@@ -387,7 +393,8 @@ function draw(navigate=false) {
     const activity = botActivity(entry.id, state.data.runs);
     return row(routeId('team',entry.id),entry.name,engineLabel(entry),chip(activity.label,activity.kind),active,botAvatar(entry,true));
   }).join('');
-  const emptyState = query || filter.status !== 'all' ? '<div class="empty-state"><h2>没有匹配的结果</h2>' +
+  const emptyTitle = filter.status === 'attention' && !query ? '暂无需要处理的任务' : '没有匹配的结果';
+  const emptyState = query || filter.status !== 'all' ? '<div class="empty-state"><h2>' + emptyTitle + '</h2>' +
     action('清除筛选','clear-filters','') + '</div>' : page === 'runs' ? '<div class="empty-state">' + icon('terminal') +
     '<h2>还没有运行记录</h2><p>在对话里给伙伴交代工作后，可以在这里查看进度和结果。</p><a class="button" href="#team">前往工作台</a></div>' : monsters.empty();
   update('content',teamHome ? monsters.scene(visible,emptyState,filter.status + ':' + query) : rows ? '<div class="record-list">' + rows + '</div>' : emptyState);
@@ -589,6 +596,11 @@ document.addEventListener('click', async event => {
   }
   if (name === 'filter') {
     filters[currentPage].status = id;
+    const view = locationView();
+    if (view.page === 'runs' && view.id) {
+      const selected = state.data.runs.find(run => encodeURIComponent(run.id) === view.id);
+      if (selected && !matchesRunFilter(selected, id)) history.replaceState(history.state,'','#runs');
+    }
     return draw();
   }
   if (name === 'clear-filters') {

@@ -94,13 +94,13 @@ test('Pip starts a multi-root ACP session, confirms a model, streams chunks, and
   assert.deepEqual(await changed, [thread.id]);
   assert.equal(engine.run(thread.id).status, 'completed');
   const reopened = new AgyConversations({ ...options, client: new Agent() });
-  const history = reopened.read(thread.id);
+  const history = await reopened.read(thread.id);
   assert.equal(history.thread.model, 'new-model');
   assert.equal(history.thread.supportsImages, null);
   assert.equal(history.turns[0].id, run.turnId);
   assert.equal(history.turns[0].messages[0].text, '修订第六场');
   assert.equal(history.run.messages[0].clientId, 'workbench-run-id');
-  assert.equal(reopened.list().threads[0].id, thread.id);
+  assert.equal((await reopened.list()).threads[0].id, thread.id);
 });
 
 test('unknown work after restart is interrupted and never submitted twice, and new work resumes the same ACP session', async t => {
@@ -128,7 +128,7 @@ test('unknown work after restart is interrupted and never submitted twice, and n
   otherClient.pending.resolve({ stopReason: 'cancelled' });
   await nextEvent();
   assert.equal(reopened.run(thread.id).status, 'interrupted');
-  assert.equal(reopened.read(thread.id).turns.length, 2);
+  assert.equal((await reopened.read(thread.id)).turns.length, 2);
   assert.equal(otherClient.calls.filter(call => call.method === 'session/prompt').length, 1);
 });
 
@@ -186,6 +186,116 @@ test('permission requests expose only one-time choices, validate replies, and cl
   assert.deepEqual(answers.slice(1), Array.from({ length: 4 }, () => ({ outcome: 'cancelled' })));
   client.pending.resolve({ stopReason: 'cancelled' });
   await nextEvent();
+});
+
+test('discovery matches projects and preserves legacy IDs alongside external CLI sessions', async t => {
+  const { options, extra } = await setup(t);
+  const client = new Agent();
+  const first = 'aaaaaaaa-1234-1234-1234-123456789abc';
+  const second = 'bbbbbbbb-1234-1234-1234-123456789abc';
+  const legacy = 'agy-cccccccc-1234-1234-1234-123456789abc';
+  await writeFile(options.file, JSON.stringify({ version: 1, threads: [
+    { id: legacy, sessionId: first.toUpperCase(), cwd: extra, title: 'old', updatedAt: 1, turns: [], additionalDirectories: [] },
+  ] }));
+  const cwd = process.platform === 'win32' ? '/' + extra[0].toLowerCase() + extra.slice(1).replaceAll('\\', '/') : extra;
+  client.capabilities.sessionCapabilities.list = {};
+  let calls = 0;
+  client.call = async method => {
+    assert.equal(method, 'session/list');
+    calls++;
+    return { sessions: [{ sessionId: first, title: 'updated', updatedAt: 2 },
+      { sessionId: second, title: ' external ', cwd, updatedAt: '2026-01-01T00:00:00Z' }, { sessionId: 'invalid' }] };
+  };
+  const engine = new AgyConversations({ ...options, client, listProjects: () => [{ id: 'series', roots: [extra] }] });
+  await assert.rejects(engine.listPage({ cursor: 'bad' }), { status: 400 });
+  assert.equal(calls, 0);
+  const [list, page] = await Promise.all([engine.list(), engine.listPage()]);
+  assert.deepEqual(list.threads, page.threads);
+  assert.deepEqual(list.threads.map(t => [t.id, t.title, t.projectId, t.cwd]), [
+    ['agy-' + second, 'external', 'series', extra], [legacy, 'updated', 'series', extra],
+  ]);
+  assert.equal(list.threads[0].updatedAt, Date.UTC(2026, 0, 1) / 1000);
+  assert.ok(JSON.parse(await readFile(options.file)).threads.every(entry => entry.needsHydration));
+  await engine.list();
+  assert.equal(calls, 1);
+});
+
+test('history replay merges known message identities, skips bot instructions and persists external turns', async t => {
+  const { engine, client, options } = await setup(t);
+  client.sessionId = 'aaaaaaaa-1234-1234-1234-123456789abc';
+  const { id } = await engine.create();
+  assert.equal(id, 'agy-' + client.sessionId);
+  await engine.send(id, 'first', [], undefined, { clientUserMessageId: 'job' });
+  client.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'old' } });
+  client.pending.resolve({ stopReason: 'end_turn' });
+  await nextEvent();
+  const original = (await engine.read(id)).turns[0];
+  client.capabilities.sessionCapabilities.list = {};
+  let loads = 0;
+  client.call = async method => {
+    if (method === 'session/list') return { sessions: [{ sessionId: client.sessionId, updatedAt: Date.now() / 1000 + 10 }] };
+    assert.equal(method, 'session/load');
+    loads++;
+    const chunk = (role, text) => client.update({ sessionUpdate: role + '_message_chunk', content: { type: 'text', text } });
+    chunk('user', 'Pip Bot 工作说明：\ninternal');
+    chunk('user', 'first');
+    client.update({ sessionUpdate: 'agent_thought_chunk' });
+    chunk('agent', 'complete');
+    chunk('user', 'second');
+    client.update({ sessionUpdate: 'tool_call' });
+    chunk('user', 'Pip Bot 工作说明：\nfallback');
+    chunk('agent', 'done');
+  };
+  await engine.list();
+  const [{ turns }, page] = await Promise.all([engine.read(id), engine.read(id, '2', true)]);
+  assert.equal(page.turns[0].messages[0].text, 'second');
+  assert.deepEqual(turns.map(turn => turn.messages.map(msg => msg.text)), [
+    ['first', 'complete'], ['second'], ['Pip Bot 工作说明：\nfallback', 'done'],
+  ]);
+  assert.equal(turns[0].id, original.id);
+  assert.deepEqual(turns[0].messages.map(({ id, timestamp, clientId }) => [id, timestamp, clientId]),
+    original.messages.map(({ id, timestamp, clientId }) => [id, timestamp, clientId]));
+  assert.deepEqual((await engine.read(id)).turns, turns);
+  assert.deepEqual((await new AgyConversations({ ...options, client }).read(id)).turns, turns);
+  assert.equal(loads, 1);
+});
+
+test('external history retries a failed load and serves cached turns during a later outage', async t => {
+  const { engine, client } = await setup(t);
+  client.sessionId = 'dddddddd-1234-1234-1234-123456789abc';
+  client.capabilities = { session_capabilities: { list: {}, resume: {} } };
+  let time = 1;
+  let offline = false;
+  client.call = async method => {
+    if (method === 'session/list') return { sessions: [{ sessionId: client.sessionId, updatedAt: time }] };
+    assert.equal(method, 'session/load');
+    if (offline) throw Error('offline');
+    client.update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'external' } });
+    client.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'reply' } });
+  };
+  const { threads: [{ id }] } = await engine.list();
+  await assert.rejects(engine.read(id), { status: 409 });
+  client.capabilities.load_session = true;
+  const { turns } = await engine.read(id);
+  assert.deepEqual(turns[0].messages.map(message => message.text), ['external', 'reply']);
+  time++;
+  client.emit('disconnect');
+  await engine.list();
+  offline = true;
+  assert.deepEqual((await engine.read(id)).turns, turns);
+});
+
+test('offline discovery returns persisted threads for both listing APIs', async t => {
+  const { engine, options } = await setup(t);
+  const thread = await engine.create();
+  for (const failure of ['connect', 'call']) {
+    const client = new Agent();
+    client.capabilities.sessionCapabilities.list = {};
+    client[failure] = async () => { throw Error('offline'); };
+    const reopened = new AgyConversations({ ...options, client });
+    assert.equal((await reopened.list()).threads[0].id, thread.id);
+    assert.equal((await reopened.listPage()).threads[0].id, thread.id);
+  }
 });
 
 test('the ACP transport cancels unhandled permissions and sends an explicit selection only once', { timeout: 5000 }, async t => {

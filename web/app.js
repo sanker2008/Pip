@@ -223,12 +223,20 @@ function setThreadRun(run) {
   const thread = state.threads.find(entry => entry.id === state.selected?.id);
   if (!thread || !run) return;
   const running = isRunning(run);
-  if ((thread.status === 'active') === running) return;
+  const needsAttention = running && (selectedAntigravity() ? Boolean(run.permission) : Boolean(thread.needsAttention));
+  if ((thread.status === 'active') === running && Boolean(thread.needsAttention) === needsAttention) return;
+  thread.needsAttention = needsAttention;
   thread.status = running ? 'active' : 'idle';
   renderList();
 }
 
 const projectExpansion = new Map();
+const grouping = $('thread-grouping');
+try { grouping.value = localStorage.getItem('pip.threadGrouping') === 'status' ? 'status' : 'project'; } catch {}
+grouping.addEventListener('change', () => {
+  try { localStorage.setItem('pip.threadGrouping', grouping.value); } catch {}
+  renderList();
+});
 
 function projectPath(path) {
   const value = (path || '').replaceAll('\\', '/').replace(/\/+$/, '');
@@ -246,8 +254,11 @@ function renderList() {
   const query = $('thread-search').value.trim().toLocaleLowerCase();
   const projects = state.projects[state.engine];
   const groups = new Map();
+  const byStatus = grouping.value === 'status';
+  if (byStatus) {
+    for (const label of ['等你处理', '进行中', '最近会话']) groups.set(label, { label, threads: [] });
+  }
   const ordered = [...state.threads].sort((left, right) =>
-    (state.archived ? 0 : Number(right.status === 'active') - Number(left.status === 'active')) ||
     right.updatedAt - left.updatedAt || left.id.localeCompare(right.id));
   for (const thread of ordered) {
     const cwd = projectPath(thread.cwd);
@@ -255,23 +266,25 @@ function renderList() {
       projects.find(p => cwd && p.roots?.some(root => projectPath(root) === cwd));
     const id = project?.id || thread.projectId || '';
     const label = project?.name || (id ? folderName(thread.cwd) : '未分组');
-    if (![label, thread.title, thread.cwd].join(' ').toLocaleLowerCase().includes(query)) continue;
-    if (!groups.has(id)) groups.set(id, { label, threads: [] });
-    groups.get(id).threads.push(thread);
+    const key = byStatus ? (thread.needsAttention ? '等你处理' : thread.status === 'active' ? '进行中' : '最近会话') : id;
+    if (![label, thread.title, thread.cwd, thread.botName].join(' ').toLocaleLowerCase().includes(query)) continue;
+    if (!groups.has(key)) groups.set(key, { label, threads: [] });
+    groups.get(key).threads.push({ thread, project, projectLabel: label });
   }
   const nodes = [];
   let restoreFocus;
   for (const [id, { label, threads }] of groups) {
-    const key = JSON.stringify([state.engine, state.archived, id]);
+    if (!threads.length) continue;
+    const key = JSON.stringify([state.engine, state.archived, grouping.value, id]);
     const group = element('details', 'thread-group');
-    group.open = Boolean(query) || (projectExpansion.get(key) ?? threads.some(t => t.id === state.selected?.id));
+    group.open = Boolean(query) || (projectExpansion.get(key) ?? (byStatus || threads.some(t => t.thread.id === state.selected?.id)));
     const summary = element('summary', 'thread-group-heading');
     summary.dataset.projectKey = key;
     summary.append(element('span', 'group-name', label), element('span', 'group-count', threads.length));
     summary.addEventListener('click', () => { projectExpansion.set(key, !group.open); });
     group.append(summary);
     if (focused?.projectKey === key) restoreFocus = summary;
-    for (const thread of threads) {
+    for (const { thread, project, projectLabel } of threads) {
       const button = element('button', 'thread');
       button.type = 'button';
       button.dataset.threadId = thread.id;
@@ -279,10 +292,16 @@ function renderList() {
       const title = element('span', 'thread-title', thread.title);
       if (readDraft(thread.id).trim()) title.prepend(element('span', 'thread-draft', '草稿'));
       const sub = element('span', 'thread-sub');
-      if (!id && thread.cwd) sub.append(element('span', 'thread-project', folderName(thread.cwd)));
+      const context = [thread.botName, byStatus && project && projectLabel,
+        (!project || project.roots?.length > 1) && thread.cwd && folderName(thread.cwd)].filter(Boolean).join(' · ');
+      if (context) {
+        const meta = element('span', 'thread-project', context);
+        meta.title = [context, thread.cwd].filter(Boolean).join(' · ');
+        sub.append(meta);
+      }
       sub.append(element('time', '', rowDate(thread.updatedAt)));
       if (thread.status === 'active') {
-        sub.append(element('span', 'thread-running', '执行中'));
+        sub.append(element('span', 'thread-running', thread.needsAttention ? '待处理' : '执行中'));
       }
       const arrow = icon('chevron-right');
       arrow.classList.add('thread-chevron');
@@ -295,7 +314,7 @@ function renderList() {
   const unfinished = !state.listLoaded || state.listCursor;
   const empty = query ? (unfinished ? ($('list-error').textContent ? '搜索尚未完成，请重试加载。' : '正在查找历史会话…') : '没有匹配的会话') :
     !state.listLoaded ? '正在加载会话…' : state.archived ? '暂无归档会话' :
-    selectedAntigravity() ? '暂无 Antigravity 会话。在工作台打开一个项目会话。' : '暂无会话';
+    selectedAntigravity() ? '暂无 Antigravity CLI（agy）会话。桌面版会话独立存储，不在此列表。' : '暂无会话';
   scroller.replaceChildren(...(nodes.length ? nodes : [element('p', 'empty', empty)]), listPagination);
   scroller.scrollTop = scrollTop;
   if (anchor) {
@@ -1157,9 +1176,10 @@ async function openThread(thread, recordHistory = true) {
 
 function updateListControls() {
   const antigravity = selectedAntigravity();
+  $('agy-usage-list').hidden = !antigravity;
+  $('agy-usage-chat').hidden = !antigravity;
   $('engine-codex').setAttribute('aria-pressed', String(!antigravity));
   $('engine-antigravity').setAttribute('aria-pressed', String(antigravity));
-  $('new').hidden = antigravity;
   $('codex-filters').hidden = antigravity;
   $('recent').setAttribute('aria-pressed', String(!state.archived));
   $('archived').setAttribute('aria-pressed', String(state.archived));
@@ -1316,16 +1336,18 @@ $('refresh').addEventListener('click', async (event) => {
 });
 
 function updateWorkspaceOptions() {
-  const project = state.projects.codex.find(({ id }) => id === $('project').value);
+  const engine = $('new-dialog').dataset.engine || state.engine;
+  const project = state.projects[engine].find(({ id }) => id === $('project').value);
   const roots = project?.roots.length ? project.roots : [state.workspace, ...state.threads.map(({ cwd }) => cwd)];
   const known = new Set(roots);
   $('workspace').replaceChildren(...[...known].filter(Boolean).map((path) => new Option(path, path)));
 }
 
 async function openNewDialog() {
-  if (selectedAntigravity()) return;
+  const engine = state.engine;
   const load = ++projectLoad;
   const dialog = $('new-dialog');
+  dialog.dataset.engine = engine;
   const select = $('project');
   const active = () => load === projectLoad && dialog.open;
   select.disabled = true;
@@ -1336,12 +1358,12 @@ async function openNewDialog() {
   dialog.showModal();
   let projects = [];
   try {
-    ({ projects } = await api('/api/projects'));
+    ({ projects } = await api(projectsPath(engine)));
   } catch {
     if (active()) $('new-error').textContent = '项目列表读取失败，请关闭后重新打开。';
   }
   if (!active()) return;
-  state.projects.codex = projects;
+  state.projects[engine] = projects;
   select.replaceChildren(new Option('未分组', ''), ...projects.map(({ id, name }) => new Option(name, id)));
   updateWorkspaceOptions();
   select.disabled = false;
@@ -1353,16 +1375,17 @@ $('new').addEventListener('click', () => { void openNewDialog(); });
 $('project').addEventListener('change', updateWorkspaceOptions);
 $('new-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  if (selectedAntigravity() || $('new-create').disabled) return;
+  if ($('new-create').disabled) return;
+  const engine = $('new-dialog').dataset.engine || state.engine;
   const selection = state.selection;
   void during(event.currentTarget, async () => {
-    const { thread } = await api('/api/threads', {
+    const { thread } = await api('/api/threads' + (engine === 'antigravity' ? '?engine=antigravity' : ''), {
       projectId: $('project').value || undefined,
       cwd: $('workspace').value || undefined,
     });
     $('new-dialog').close();
     if (selection !== state.selection) return;
-    if (state.archived) void switchList('codex').catch(() => {});
+    if (engine === 'codex' && state.archived) void switchList('codex').catch(() => {});
     else void refreshList().catch(() => {});
     await openThread(thread);
     $('message').focus();
@@ -1474,6 +1497,76 @@ $('archive-action').addEventListener('click', () => {
     $('manage-dialog').close();
     backToList();
   }, 'manage-error');
+});
+const usageDialog = $('agy-usage-dialog');
+let usageRequest;
+let usageSnapshot;
+let usageClock;
+
+function quotaResetLabel(resetAt) {
+  const minutes = Math.ceil((Date.parse(resetAt) - Date.now()) / 60000);
+  if (minutes <= 0) return '已到重置时间，请刷新额度';
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return Math.floor(hours / 24) + ' 天 ' + hours % 24 + ' 小时后重置';
+  if (hours) return hours + ' 小时 ' + minutes % 60 + ' 分钟后重置';
+  return minutes + ' 分钟后重置';
+}
+
+function renderUsage() {
+  const sections = usageSnapshot.groups.map(group => {
+    const section = element('section', 'quota-group');
+    section.append(element('h3', '', group.name));
+    const weeklyExhausted = group.buckets.some(bucket => bucket.window === 'weekly' && bucket.exhausted);
+    for (const bucket of group.buckets) {
+      const row = element('div', 'quota-row');
+      row.append(element('span', '', bucket.window === 'weekly' ? '每周剩余' : '5 小时剩余'),
+        element('strong', bucket.exhausted ? 'exhausted' : '', bucket.percent === null ? '未知' : bucket.percent + '%'));
+      if (bucket.disabled) {
+        row.append(element('small', '', weeklyExhausted && bucket.window === '5h' ? '周额度已用完，当前受每周上限限制' : '此额度窗口当前不适用'));
+      }
+      if (bucket.resetAt) {
+        const reset = element('small', '', quotaResetLabel(bucket.resetAt) + ' · ' + messageDateTime.format(new Date(bucket.resetAt)));
+        row.append(reset);
+      }
+      section.append(row);
+    }
+    return section;
+  });
+  $('agy-usage-groups').replaceChildren(...sections);
+}
+
+async function refreshUsage() {
+  if (usageRequest) return;
+  const controller = usageRequest = new AbortController();
+  const status = $('agy-usage-status');
+  $('agy-usage-refresh').disabled = true;
+  status.textContent = '正在查询额度…';
+  try {
+    usageSnapshot = await api('/api/workbench/antigravity-usage', undefined, controller.signal);
+    renderUsage();
+    status.textContent = usageSnapshot.groups.length ? '更新于 ' + messageDateTime.format(usageSnapshot.updatedAt) : '当前账号未返回额度窗口。';
+  } catch (error) {
+    if (!controller.signal.aborted) status.textContent = (usageSnapshot ? '显示上次查询结果。' : '') + error.message;
+  } finally {
+    if (usageRequest === controller) {
+      usageRequest = undefined;
+      $('agy-usage-refresh').disabled = false;
+    }
+  }
+}
+function openUsage() {
+  usageDialog.showModal();
+  void refreshUsage();
+  usageClock = setInterval(() => { if (usageSnapshot && !document.hidden) renderUsage(); }, 30_000);
+}
+$('agy-usage-list').addEventListener('click', openUsage);
+$('agy-usage-chat').addEventListener('click', openUsage);
+$('agy-usage-refresh').addEventListener('click', refreshUsage);
+usageDialog.addEventListener('close', () => {
+  clearInterval(usageClock);
+  usageRequest?.abort();
+  usageRequest = usageSnapshot = undefined;
+  $('agy-usage-groups').replaceChildren();
 });
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => button.closest('dialog').close());

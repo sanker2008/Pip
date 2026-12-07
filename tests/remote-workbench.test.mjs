@@ -58,7 +58,7 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   await once(proxy, 'listening');
   const origin = 'https://127.0.0.1:' + proxy.address().port;
   const base = 'http://127.0.0.1:' + webPort;
-  const env = { ...process.env, PIP_RUNTIME_DIR:dir, NODE_EXTRA_CA_CERTS:cert };
+  const env = { ...process.env, PIP_RUNTIME_DIR:dir, NODE_EXTRA_CA_CERTS:cert, PIP_AGY_EXECUTABLE:join(dir,'offline-agy') };
   await writeFile(join(dir,'settings.json'), JSON.stringify({ relayOrigin:origin }));
   children.push(spawn(process.execPath,['relay/server.mjs'],{ stdio:'ignore', env:{ ...env,
     PORT:String(relayPort), PIP_RELAY_ORIGIN:origin, PIP_RELAY_COOKIE_KEY:randomBytes(32).toString('hex') } }));
@@ -86,11 +86,16 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
     req.on('error',reject).end(body===undefined?undefined:JSON.stringify(body));
   });
   assert.equal((await remote('api/workbench')).status,401);
+  const quotaPath = 'api/workbench/antigravity-usage';
+  assert.equal((await remote(quotaPath)).status,401);
   const claim = await remote('claim','POST',{invite:invite.hash.slice(1)}); assert.equal(claim.status,202);
   cookie = claim.cookies[0].split(';')[0];
   const approved = await manage('/approve/' + claim.data.code);
   const paired = await remote('pair/complete','POST'); assert.equal(paired.status,200);
   cookie = paired.cookies[0].split(';')[0];
+  const quota = await remote(quotaPath);
+  assert.equal(quota.status,503);
+  assert.match(quota.data.error, /安装 Antigravity CLI/);
   const desktopToken = execFileSync(process.execPath, ['desktop/session.mjs', String(webPort)], { env, encoding: 'utf8' }).trim();
   async function toggleTail(action) {
     const response = await fetch(base + '/api/local-settings/tailscale/' + action, {
