@@ -1,0 +1,144 @@
+/* Centralized Pasture Glass Design Tokens */
+:root {
+  color-scheme: light;
+
+  /* Scenery palette */
+  --pg-sky-top: #5B8CC6;
+  --pg-sky-mid: #8FAFD0;
+  --pg-sky-low: #BFCDD6;
+  --pg-hill-far: #7CA9AC;
+  --pg-hill-mid: #5A9692;
+  --pg-meadow: #7DA587;
+  --pg-meadow-deep: #5F8C73;
+
+  --pg-dusk-top: #4F7DB4;
+  --pg-dusk-mid: #86A9CC;
+  --pg-dusk-peach: #F3D2B6;
+  --pg-dusk-ridge-1: #86A2C6;
+  --pg-dusk-ridge-2: #6282AD;
+  --pg-dusk-ridge-3: #3F5F8C;
+  --pg-dusk-ridge-4: #2E4A74;
+
+  --pg-bokeh-top: #3E7CC2;
+  --pg-bokeh-low: #66AEDD;
+  --pg-bokeh-aqua: #9BE7E8;
+  --pg-sun: #DCDDAE;
+
+  /* Glass, solid white, navy, ink & butter accent */
+  --pg-glass-rest: rgba(255, 255, 255, .15);
+  --pg-glass-card: rgba(255, 255, 255, .20);
+  --pg-glass-bubble: rgba(255, 255, 255, .22);
+  --pg-glass-active: rgba(255, 255, 255, .26);
+  --pg-glass-press: rgba(255, 255, 255, .30);
+  --pg-glass-rim-top: rgba(255, 255, 255, .55);
+  --pg-glass-rim-bot: rgba(255, 255, 255, .14);
+
+  --pg-white: #FFFFFF;
+  --pg-navy: #2A4A73;
+  --pg-navy-hover: #355B8C;
+  --pg-navy-lip: #1F3757;
+  --pg-navy-glass: rgba(42, 74, 115, .62);
+  --pg-rail-glass: rgba(42, 74, 115, .34);
+  --pg-dialog-bg: linear-gradient(165deg, rgba(102, 152, 204, .88) 0%, rgba(114, 165, 166, .90) 52%, rgba(122, 164, 134, .92) 100%);
+
+  --pg-text: #FFFFFF;
+  --pg-text-secondary: rgba(255, 255, 255, .82);
+  --pg-text-tertiary: rgba(255, 255, 255, .55);
+
+  --pg-butter: #F4E6A6;
+  --pg-butter-soft: rgba(244, 230, 166, .20);
+  --pg-blush: #FBE5DD;
+  --pg-beak: #F2A65A;
+  --pg-ink: #1C2B3F;
+
+  /* Typography */
+  --pg-font-rounded: "SF Pro Rounded", ui-rounded, "PingFang SC", "Hiragino Maru Gothic ProN", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --pg-text-display: 33px;
+  --pg-text-title: 27px;
+  --pg-text-figure: 52px;
+  --pg-text-section: 21px;
+  --pg-text-row: 17px;
+  --pg-text-bubble: 17px;
+  --pg-text-pill: 17px;
+  --pg-text-meta: 14px;
+  --pg-text-eyebrow: 15px;
+
+  /* Radii */
+  --pg-radius-tile: 16px;
+  --pg-radius-bubble: 24px;
+  --pg-radius-row: 24px;
+  --pg-radius-card: 30px;
+  --pg-radius-pill: 9999px;
+
+  /* Spacing & Sizing */
+  --pg-margin: 20px;
+  --pg-card-pad: 18px;
+  --pg-row-gap: 10px;
+  --pg-card-gap: 12px;
+  --pg-section-gap: 26px;
+  --pg-row-height: 72px;
+  --pg-pill-height: 54px;
+  --pg-tab-height: 62px;
+
+  /* Legacy semantic aliases mapped to Pasture Glass */
+  font: 15px/1.5 var(--pg-font-rounded);
+  --canvas: var(--pg-sky-top);
+  --surface: var(--pg-glass-card);
+  --ink: var(--pg-text);
+  --muted: var(--pg-text-secondary);
+  --line: var(--pg-glass-rim-bot);
+  --edge: var(--pg-glass-rim-top);
+  --accent: var(--pg-navy);
+  --on-accent: var(--pg-white);
+  --accent-hover: var(--pg-navy-hover);
+  --wash: var(--pg-glass-active);
+  --soft: var(--pg-glass-rest);
+  --lime: var(--pg-white);
+  --on-lime: var(--pg-navy);
+  --focus: var(--pg-butter);
+  --warning: var(--pg-butter);
+  --warning-soft: var(--pg-butter-soft);
+  --danger: var(--pg-butter);
+  --danger-soft: rgba(42, 74, 115, .42);
+  --shadow: none;
+  --radius: var(--pg-radius-card);
+  --rail-width: 220px;
+}
+
+/* Twilight / Night Pasture adaptation (preserves vector scenery, never flat grey/black) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --pg-sky-top: #1E3554;
+  --pg-sky-mid: #31527A;
+  --pg-sky-low: #506F8E;
+  --pg-hill-far: #3A606B;
+  --pg-hill-mid: #2C5155;
+  --pg-meadow: #385B4C;
+  --pg-meadow-deep: #29463B;
+
+  --pg-dusk-top: #1D3152;
+  --pg-dusk-mid: #38567E;
+  --pg-dusk-peach: #6F5E6D;
+  --pg-dusk-ridge-1: #415A82;
+  --pg-dusk-ridge-2: #31486C;
+  --pg-dusk-ridge-3: #243755;
+  --pg-dusk-ridge-4: #1A2941;
+
+  --pg-bokeh-top: #1B3D6B;
+  --pg-bokeh-low: #2F6096;
+  --pg-bokeh-aqua: #6FBCC7;
+
+  --pg-glass-rest: rgba(255, 255, 255, .11);
+  --pg-glass-card: rgba(255, 255, 255, .14);
+  --pg-glass-bubble: rgba(255, 255, 255, .16);
+  --pg-glass-active: rgba(255, 255, 255, .20);
+  --pg-glass-press: rgba(255, 255, 255, .24);
+  --pg-glass-rim-top: rgba(255, 255, 255, .38);
+  --pg-glass-rim-bot: rgba(255, 255, 255, .10);
+
+  --pg-navy-glass: rgba(24, 43, 68, .72);
+  --pg-rail-glass: rgba(24, 43, 68, .48);
+  --pg-dialog-bg: linear-gradient(165deg, rgba(38, 67, 104, .92) 0%, rgba(49, 86, 92, .93) 55%, rgba(56, 91, 76, .94) 100%);
+  --danger-soft: rgba(24, 43, 68, .55);
+}

@@ -1,5 +1,4 @@
 import { avatarPresets } from './avatar-presets.js';
-import { sceneSprite } from './scene-assets.js';
 
 const live = run => run.status === 'running' || run.status === 'queued';
 const priority = run => run.waitingForPermission && live(run) ? 0 : run.status === 'running' ? 1 : run.status === 'queued' ? 2 : 3;
@@ -105,8 +104,15 @@ export function pickMarketHoppers(total, count, exclude = new Set(), random = Ma
   return pool.slice(0, target);
 }
 
-export function createMonsterWorkbench({ state, html, icon, action, botAvatar, botName, dateTime, statuses }) {
+export function createMonsterWorkbench({ state, html, icon, action, botAvatar, engineLabel, botName, dateTime, statuses }) {
   const badge = (label, kind) => '<span class="monster-status ' + html(kind) + '"><i aria-hidden="true"></i>' + html(label) + '</span>';
+  const iconMarkup = name => icon ? icon(name) : '';
+  const formatEngine = bot => engineLabel ? engineLabel(bot) : (bot?.engine === 'antigravity' ? 'Antigravity' : 'Codex');
+  const formatDate = value => dateTime ? dateTime(value) : String(value || '');
+  const statusText = kind => statuses?.[kind] || kind;
+  const chatHref = (thread, run) => './chat?' + new URLSearchParams({ thread, ...(run ? { run } : {}) });
+  const runKind = run => run.waitingForPermission && live(run) ? 'waiting' : run.status;
+
   let room = 0;
   let filterKey = '';
   const pageSize = 6;
@@ -206,71 +212,155 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, b
       items.map(([count, label]) => '<span><strong>' + count + '</strong>' + label + '</span>').join('') + '</div></div>';
   }
 
+  function attentionBanner() {
+    const waitingRuns = activityRuns(state.data.runs).filter(run => live(run) && run.waitingForPermission);
+    const failedRuns = state.data.runs
+      .filter(run => run.status === 'failed')
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 2);
+    const items = [...waitingRuns, ...failedRuns];
+    if (!items.length) return '';
+    return '<section class="wb-attention" aria-label="待我处理">' +
+      '<div class="wb-attention-head">' + iconMarkup('alert-circle') +
+      '<strong>待我处理（' + items.length + '）</strong></div>' +
+      '<div class="wb-attention-list">' + items.map(run => {
+        const waiting = live(run) && run.waitingForPermission;
+        const kind = waiting ? 'waiting' : 'failed';
+        const label = waiting ? '等待授权' : '执行失败';
+        const detailHref = '#runs/' + encodeURIComponent(run.id);
+        const actions = waiting && run.threadId
+          ? '<a class="button primary compact" href="' + html(chatHref(run.threadId, run.id)) + '">立即审批</a>' +
+            '<a class="button compact" href="' + detailHref + '">详情</a>'
+          : '<a class="button ' + (waiting ? 'primary ' : '') + 'compact" href="' + detailHref + '">' +
+            (waiting ? '去处理' : '查看详情') + '</a>';
+        return '<div class="wb-attention-item" data-status="' + kind + '">' +
+          '<span class="chip ' + kind + '">' + html(label) + '</span>' +
+          '<span class="wb-attention-bot">' + html(botName(run.botId)) + '</span>' +
+          '<a class="wb-attention-title" href="' + detailHref + '">' + html(run.title) + '</a>' +
+          '<div class="wb-attention-actions">' + actions + '</div></div>';
+      }).join('') + '</div></section>';
+  }
+
   function card(bot) {
     const activity = botActivity(bot.id, state.data.runs);
     const href = '#bot/' + encodeURIComponent(bot.id);
-    const preset = avatarPresets.find(item => item.path === bot.avatarPreset);
-    const sprite = preset ? './' + preset.path : sceneSprite(bot, avatarPath(bot)) || (!bot.avatarUrl && avatarPath(bot));
-    const rest = (restPeriod() + Array.from(bot.id).reduce((sum, ch) => sum + ch.codePointAt(0), 0)) % 2;
-    const label = activity.label;
-    const symbol = {running:'⚙', waiting:'!', queued:'…', idle:rest ? 'Zzz' : '☁'}[activity.kind];
-    return '<article class="cave-station" data-status="' + activity.kind + '"><div class="cave-station-scene">' +
-      '<a class="cave-character' + (sprite ? '' : ' cave-portrait') + '" data-focus-key="identity-' + html(bot.id) +
-      '" href="' + href + '" aria-label="查看' + html(bot.name) + '的工位" title="' + html(bot.instructions || bot.name) + '">' +
-      '<span class="station-bubble" aria-hidden="true">' + symbol + '</span>' +
-      (sprite ? '<img src="' + sprite + '" alt="" width="256" height="256" decoding="async">' : botAvatar(bot)) + '</a>' +
-      '<div class="cave-desk"><img class="cave-bench" src="./scene/workbench.webp" alt="" width="512" height="512" decoding="async" aria-hidden="true">' +
-      '<i class="cave-task-light" aria-hidden="true"></i>' +
-      '<div class="cave-nameplate"><div class="cave-name-line"><a data-focus-key="profile-' + html(bot.id) + '" href="' + href +
-      '" title="' + html(bot.name) + '"><h3>' + html(bot.name) + '</h3></a></div></div>' +
-      '<div class="cave-desk-status">' +
-      (activity.run ? '<a class="cave-task-slip ' + activity.kind + '" href="#runs/' + encodeURIComponent(activity.run.id) +
-        '" title="' + html(activity.run.title) + '" aria-label="' + html(label + '：' + activity.run.title) + '">' +
-        (activity.kind === 'waiting' ? icon('alert-circle') : icon('terminal')) + '<span>' + html(label) + '</span>' +
-        '</a>' : badge(label, activity.kind)) + '</div></div></div>' +
-      '<div class="cave-station-actions">' + action('对话', 'room-new', bot.id, 'cave-assign') + '</div></article>';
+    const latestFinished = !activity.run
+      ? state.data.runs.filter(run => run.botId === bot.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+      : null;
+    let activityMarkup;
+    if (activity.run) {
+      const snippet = activity.run.progress ? '<span class="wb-bot-snippet">' + html(activity.run.progress) + '</span>' : '';
+      activityMarkup = '<a class="wb-bot-run" href="#runs/' + encodeURIComponent(activity.run.id) + '">' +
+        iconMarkup(activity.kind === 'waiting' ? 'alert-circle' : 'terminal') +
+        '<div><strong>' + html(activity.run.title) + '</strong>' + snippet + '</div></a>';
+    } else if (latestFinished) {
+      activityMarkup = '<a class="wb-bot-run is-recent" href="#runs/' + encodeURIComponent(latestFinished.id) + '">' +
+        '<div><span class="wb-bot-recent-label">最近 · ' + html(formatDate(latestFinished.createdAt)) + '</span>' +
+        '<strong>' + html(latestFinished.title) + '</strong></div></a>';
+    } else {
+      activityMarkup = '<p class="wb-bot-instructions">' + html(bot.instructions || '尚未填写工作说明。') + '</p>';
+    }
+    return '<article class="wb-bot-card" data-status="' + html(activity.kind) + '">' +
+      '<div class="wb-bot-card-head">' +
+        '<a class="wb-bot-identity" data-focus-key="identity-' + html(bot.id) + '" href="' + href + '" title="' + html(bot.name) + '">' +
+          botAvatar(bot) +
+          '<div class="wb-bot-meta"><h3>' + html(bot.name) + '</h3>' +
+          '<span class="wb-bot-engine">' + html(formatEngine(bot)) + (bot.model ? ' · ' + html(bot.model) : '') + '</span></div>' +
+        '</a>' +
+        '<span class="chip ' + html(activity.kind) + '">' + html(activity.label) + '</span>' +
+      '</div>' +
+      '<div class="wb-bot-activity ' + html(activity.kind) + '">' + activityMarkup + '</div>' +
+      '<div class="wb-bot-card-foot">' +
+        action('进入对话', 'bot-chat', bot.id, 'primary compact') +
+        '<a class="button compact" data-focus-key="profile-' + html(bot.id) + '" href="' + href + '">档案</a>' +
+      '</div></article>';
   }
 
-  function scene(bots, emptyMarkup, key = '') {
-    if (key !== filterKey) { room = 0; filterKey = key; }
-    const pages = Math.max(1, Math.ceil(bots.length / pageSize));
-    room = Math.max(0, Math.min(room, pages - 1));
-    const visible = bots.slice(room * pageSize, (room + 1) * pageSize);
-    return '<div class="cave-world"><div class="cave-ground" aria-hidden="true"></div>' +
-      (visible.length ? '<div class="cave-stations">' + visible.map(card).join('') + '</div>' : '<div class="cave-vacant">' + emptyMarkup + '</div>') +
-      (pages > 1 ? '<footer class="cave-room-footer"><div class="cave-pager" aria-label="工位分页"><button type="button" data-action="cave-page" data-id="-1" aria-label="上一组工位"' +
-      (room === 0 ? ' disabled' : '') + '>←</button><span role="status">' + (room + 1) + ' / ' + pages + '</span>' +
-      '<button type="button" data-action="cave-page" data-id="1" aria-label="下一组工位"' + (room === pages - 1 ? ' disabled' : '') + '>→</button></div></footer>' : '') + '</div>';
+  function scene(bots, emptyMarkup) {
+    if (!bots.length) return emptyMarkup;
+    return '<div class="wb-bot-grid">' + bots.map(card).join('') + '</div>';
+  }
+
+  function progressPanel(progressFilter = 'all') {
+    const tabs = [['all', '全部'], ['active', '进行中'], ['completed', '已完成']];
+    const sorted = activityRuns(state.data.runs);
+    const filtered = sorted.filter(run => {
+      if (progressFilter === 'active') return live(run);
+      if (progressFilter === 'completed') return run.status === 'completed';
+      return true;
+    });
+    const items = filtered.slice(0, 8);
+    const emptyText = progressFilter === 'active' ? '当前没有进行中的任务。'
+      : progressFilter === 'completed' ? '还没有已完成的任务。'
+        : '还没有工作记录，点左侧任意伙伴即可开始协作。';
+    const body = items.length ? '<div class="wb-progress-list">' + items.map(run => {
+      const kind = runKind(run);
+      const chipLabel = kind === 'waiting' ? '等待授权' : statusText(run.status);
+      const detailHref = '#runs/' + encodeURIComponent(run.id);
+      const rawSnippet = run.error || (live(run) ? run.progress : '') || run.result || '';
+      const snippet = rawSnippet.replace(/\s+/g, ' ').trim().slice(0, 96);
+      const primaryLink = kind === 'waiting' && run.threadId
+        ? '<a class="button primary compact" href="' + html(chatHref(run.threadId, run.id)) + '">处理授权</a>'
+        : run.roomId
+          ? '<a class="button compact" href="#room/' + encodeURIComponent(run.roomId) + '">回对话</a>'
+          : run.threadId
+            ? '<a class="button compact" href="' + html(chatHref(run.threadId, run.id)) + '">继续修改</a>'
+            : '';
+      return '<article class="wb-progress-item" data-status="' + html(kind) + '">' +
+        '<div class="wb-progress-meta">' +
+          '<span class="chip ' + html(kind) + '">' + html(chipLabel) + '</span>' +
+          '<span class="wb-progress-bot">' + html(botName(run.botId)) + '</span>' +
+          '<time datetime="' + html(run.createdAt) + '">' + html(formatDate(run.createdAt)) + '</time>' +
+        '</div>' +
+        '<a class="wb-progress-title" href="' + detailHref + '">' + html(run.title) + '</a>' +
+        (snippet ? '<p class="wb-progress-snippet">' + html(snippet) + '</p>' : '') +
+        '<div class="wb-progress-actions">' + primaryLink +
+          '<a class="button compact" href="' + detailHref + '">' + (run.status === 'completed' ? '查看产出' : '详情') + '</a>' +
+        '</div></article>';
+    }).join('') + '</div>' : '<p class="wb-progress-empty">' + html(emptyText) + '</p>';
+
+    return '<section class="wb-progress-panel" aria-label="最新工作进度">' +
+      '<header class="wb-progress-head">' +
+        '<div><h2>最新工作进度</h2><a class="wb-more-link" href="#runs">全部记录 ' + iconMarkup('arrow-right') + '</a></div>' +
+        '<div class="status-filters" role="group" aria-label="按进度筛选">' +
+          tabs.map(([id, label]) =>
+            '<button type="button" data-action="progress-filter" data-id="' + id + '" aria-pressed="' + (progressFilter === id) + '">' + label + '</button>'
+          ).join('') +
+        '</div>' +
+      '</header>' +
+      body +
+    '</section>';
   }
 
   function sidebar() {
     const runs = activityRuns(state.data.runs).filter(live).slice(0, 3);
     const completed = state.data.runs.filter(run => run.status === 'completed').sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 2);
     const waiting = workbenchSummary(state.data).waiting;
-    const jobsSection = runs.length || waiting ? '<section class="cave-job-board"><header><h2>任务</h2><a href="#runs" aria-label="查看全部运行记录">' + icon('arrow-right') + '</a></header>' +
-      (waiting ? '<p class="activity-attention">' + icon('alert-circle') + waiting + ' 项待确认</p>' : '') +
+    const jobsSection = runs.length || waiting ? '<section class="cave-job-board"><header><h2>任务</h2><a href="#runs" aria-label="查看全部运行记录">' + iconMarkup('arrow-right') + '</a></header>' +
+      (waiting ? '<p class="activity-attention">' + iconMarkup('alert-circle') + waiting + ' 项待确认</p>' : '') +
       (runs.length ? '<div class="activity-list">' + runs.map(run => {
         const kind = run.waitingForPermission && live(run) ? 'waiting' : run.status;
         return '<a class="activity-item cave-job ' + kind + '" href="' + (run.roomId && !run.waitingForPermission ? '#room/' + encodeURIComponent(run.roomId) : '#runs/' + encodeURIComponent(run.id)) + '"><div class="activity-item-head">' +
-          badge(kind === 'waiting' ? '等待授权' : statuses[run.status] || run.status, kind) + '</div><strong>' + html(run.title) +
-          '</strong><span>' + html(botName(run.botId)) + '</span>' + (kind === 'waiting' ? '<b class="cave-review-action">去处理 ' + icon('arrow-right') + '</b>' :
-          '<time datetime="' + html(run.createdAt) + '">' + html(dateTime(run.createdAt)) + '</time>') + '</a>';
+          badge(kind === 'waiting' ? '等待授权' : statusText(run.status), kind) + '</div><strong>' + html(run.title) +
+          '</strong><span>' + html(botName(run.botId)) + '</span>' + (kind === 'waiting' ? '<b class="cave-review-action">去处理 ' + iconMarkup('arrow-right') + '</b>' :
+          '<time datetime="' + html(run.createdAt) + '">' + html(formatDate(run.createdAt)) + '</time>') + '</a>';
       }).join('') + '</div>' : '') + '</section>' : '';
-    const deliverySection = completed.length ? '<section class="cave-delivery"><header><h2>已完成</h2>' + icon('folder') + '</header>' +
-      completed.map(run => '<a class="cave-delivery-file" href="#runs/' + encodeURIComponent(run.id) + '">' + icon('folder') +
-      '<div><strong>' + html(run.title) + '</strong><span>' + html(botName(run.botId)) + ' · 已完成</span></div>' + icon('arrow-right') + '</a>').join('') +
+    const deliverySection = completed.length ? '<section class="cave-delivery"><header><h2>已完成</h2>' + iconMarkup('folder') + '</header>' +
+      completed.map(run => '<a class="cave-delivery-file" href="#runs/' + encodeURIComponent(run.id) + '">' + iconMarkup('folder') +
+      '<div><strong>' + html(run.title) + '</strong><span>' + html(botName(run.botId)) + ' · 已完成</span></div>' + iconMarkup('arrow-right') + '</a>').join('') +
       '</section>' : '';
     return jobsSection + deliverySection +
-      (!jobsSection ? '<a class="cave-conversation" href="#runs">' + icon('terminal') + '<span>运行记录</span>' + icon('arrow-right') + '</a>' : '') +
-      '<a class="cave-conversation" href="./chat">' + icon('conversation') + '<span>打开会话</span>' + icon('arrow-right') + '</a>';
+      (!jobsSection ? '<a class="cave-conversation" href="#runs">' + iconMarkup('terminal') + '<span>运行记录</span>' + iconMarkup('arrow-right') + '</a>' : '') +
+      '<a class="cave-conversation" href="./chat">' + iconMarkup('conversation') + '<span>打开会话</span>' + iconMarkup('arrow-right') + '</a>';
   }
 
   function empty() {
-    return '<div class="empty-state cave-empty"><button type="button" class="cave-empty-trigger" data-action="bot-new" aria-label="添加伙伴" title="点击添加伙伴">' +
-      '<img class="cave-empty-bench" src="./scene/workbench.webp" alt="" width="512" height="512"></button></div>';
+    return '<div class="empty-state wb-empty">' + iconMarkup('robot') +
+      '<h2>还没有工作伙伴</h2><p>创建一个伙伴，绑定项目后即可开始对话、安排工作并追踪产出进度。</p>' +
+      action('＋ 添加伙伴', 'bot-new', '', 'primary') + '</div>';
   }
 
-  return { overview, market, placeMarket, hopMarket, card, sidebar, empty, scene,
+  return { overview, attentionBanner, progressPanel, market, placeMarket, hopMarket, card, sidebar, empty, scene,
     showStation(id) {
       filterKey = 'all:';
       room = Math.max(0, Math.floor(state.data.bots.findIndex(bot => bot.id === id) / pageSize));

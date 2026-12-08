@@ -36,7 +36,9 @@ h1, h2, p { margin: 0; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .icon-button.quiet { width: 44px; flex-shrink: 0; padding-inline: 0; }
 .icon { display: block; width: 20px; height: 20px; flex: none; }
-#new .icon { width: 18px; height: 18px; }
+#new { width: 42px; height: 42px; background: var(--accent); color: var(--on-accent); }
+#new:hover { background: var(--accent-hover); }
+#new .icon { width: 26px; height: 26px; }
 .mark {
   display: block;
   width: 34px;
@@ -103,7 +105,7 @@ input[type="checkbox"] {
   gap: 10px;
 }
 .sidebar-head { padding: 21px 14px 13px; }
-#thread-grouping { width: auto; margin-right: auto; font: inherit; font-size: 12px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+#thread-grouping { width: auto; margin-right: auto; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; padding: 4px 0; cursor: pointer; }
 .sidebar-head h1 { font-size: 17px; letter-spacing: -.03em; }
 .sidebar-head .primary { min-height: 38px; padding-inline: 10px; font-size: 13px; }
 .engine-switch {
@@ -383,5 +385,106 @@ dialog h2 { font-size: 21px; margin-bottom: 3px; }
   .composer textarea { height: 44px; min-height: 44px; max-height: min(140px, 25dvh); padding-block: 9px; resize: none; }
   @supports (field-sizing: content) {
     .composer textarea { field-sizing: content; height: auto; }
+  }
+}
+
+
+/* Pasture Glass Bokeh Conversation Overrides */
+.gate, .sidebar, .chat, .chat-foot { background: transparent; }
+.pair-card {
+  background: var(--pg-glass-card);
+  border: 1px solid var(--pg-glass-rim-bot);
+  border-top-color: var(--pg-glass-rim-top);
+  border-radius: var(--pg-radius-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: none;
+}
+.sidebar {
+  background: var(--pg-glass-rest);
+  border-right: 1px solid var(--pg-glass-rim-bot);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.chat-head, .chat-context {
+  background: var(--pg-glass-rest);
+  border-bottom: 1px solid var(--pg-glass-rim-bot);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.primary, #new {
+  border: 0;
+  border-radius: var(--pg-radius-pill);
+  background: var(--pg-navy);
+  color: var(--pg-white);
+  box-shadow: 0 3px 0 var(--pg-navy-lip);
+}
+.primary:hover:not(:disabled), #new:hover { background: var(--pg-navy-hover); }
+.secondary, .tab {
+  border-radius: var(--pg-radius-pill);
+  background: var(--pg-glass-card);
+  color: var(--pg-text);
+  border: 1px solid var(--pg-glass-rim-bot);
+  border-top-color: var(--pg-glass-rim-top);
+}
+.tab[aria-pressed="true"] {
+  background: var(--pg-white);
+  color: var(--pg-navy);
+  border-color: transparent;
+  box-shadow: none;
+}
+.thread {
+  border-radius: var(--pg-radius-row);
+  border: 1px solid transparent;
+}
+.thread[aria-current="true"] {
+  background: var(--pg-glass-active);
+  border-color: var(--pg-glass-rim-bot);
+  border-top-color: var(--pg-glass-rim-top);
+  box-shadow: none;
+}
+.thread[aria-current="true"] .thread-title { color: var(--pg-butter); }
+.bubble.user {
+  padding: 13px 18px;
+  border-radius: var(--pg-radius-bubble);
+  background: var(--pg-white);
+  color: var(--pg-navy);
+}
+.message.assistant .bubble {
+  padding: 14px 18px;
+  border-radius: var(--pg-radius-bubble);
+  background: var(--pg-glass-bubble);
+  color: var(--pg-text);
+  border: 1px solid var(--pg-glass-rim-bot);
+  border-top-color: var(--pg-glass-rim-top);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.speaker { color: var(--pg-butter); }
+.composer {
+  border-radius: var(--pg-radius-card);
+  background: var(--pg-glass-card);
+  border: 1px solid var(--pg-glass-rim-bot);
+  border-top-color: var(--pg-glass-rim-top);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+dialog {
+  background: var(--pg-dialog-bg);
+  color: var(--pg-text);
+  border: 1px solid var(--pg-glass-rim-bot);
+  border-top-color: var(--pg-glass-rim-top);
+  border-radius: var(--pg-radius-card);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: none;
+}
+@media (max-width: 760px) {
+  .sidebar { background: transparent; border-right: 0; }
+  .thread {
+    background: var(--pg-glass-rest);
+    border-color: var(--pg-glass-rim-bot);
+    border-top-color: var(--pg-glass-rim-top);
+    box-shadow: none;
   }
 }

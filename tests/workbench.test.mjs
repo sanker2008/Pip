@@ -94,6 +94,26 @@ test('rooms isolate Bot threads, share peer replies, and queue follow-ups once a
   assert.equal(restored.snapshot().rooms[0].messages.length,2);
 });
 
+test('room messages accept image attachments, store lightweight references, and forward images to Bot runs', async t => {
+  const { api, bot, work, threads } = await setup(t);
+  const room = await api('POST', '/rooms', { title: '看图讨论', botIds: [bot.id] });
+  const png = 'data:image/png;base64,' + (await sharp({
+    create: { width: 64, height: 48, channels: 3, background: '#2a4a73' },
+  }).png().toBuffer()).toString('base64');
+
+  await assert.rejects(api('POST', '/rooms/' + room.id + '/messages', { text: '', images: [], clientId: 'empty' }), { status: 400 });
+  const saved = await api('POST', '/rooms/' + room.id + '/messages', { text: '', images: [png], clientId: 'img-only' });
+  assert.equal(saved.images.length, 1);
+  assert.match(saved.images[0].src, /^\/api\/images\/[a-f0-9]{64}\.png$/);
+
+  await work.tick();
+  assert.equal(threads.sends.length, 1);
+  assert.equal(threads.sends[0].prompt, '');
+  assert.equal(threads.sends[0].images.length, 1);
+  assert.equal(threads.sends[0].images[0].src, saved.images[0].src);
+  assert.match(threads.sends[0].images[0].url, /^data:image\/png;base64,/);
+});
+
 test('Bot avatars are normalized, survive ordinary edits and restart, and can be replaced or removed', async t => {
   const { api, bot, work, options } = await setup(t);
   const png = async background => 'data:image/png;base64,' + (await sharp({ create: {

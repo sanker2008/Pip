@@ -8,12 +8,62 @@
   <script src="./theme.js"></script>
   <title>工作台 · Pip</title>
   <link rel="icon" href="./pip.png" type="image/png">
+  <link rel="stylesheet" href="./theme-tokens.css">
   <link rel="stylesheet" href="./workspace.css">
   <link rel="stylesheet" href="./pip.css">
-  <link rel="stylesheet" href="./cave-workbench.css">
   <script type="module" src="./pip.js"></script>
 </head>
-<body>
+<body data-scene="meadow" data-gated="true">
+  <div class="pg-backdrop" aria-hidden="true">
+    <svg class="pg-scene pg-scene-meadow" viewBox="0 0 1200 1600" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="pg-sky-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" class="pg-stop-sky-top"/>
+          <stop offset="23%" class="pg-stop-sky-mid"/>
+          <stop offset="39%" class="pg-stop-sky-low"/>
+        </linearGradient>
+      </defs>
+      <rect width="1200" height="1600" fill="url(#pg-sky-grad)"/>
+      <g class="pg-meadow-decor">
+        <circle cx="196" cy="235" r="78" class="pg-fill-sun"/>
+        <path class="pg-fill-cloud" d="M890,340 h180 a42,42 0 0 0 0,-84 a56,56 0 0 0 -106,-16 a46,46 0 0 0 -74,100 Z"/>
+        <path class="pg-fill-sprig" d="M135,840 c-24,-34 -20,-74 4,-96 c16,28 18,62 6,94 Z M150,842 c2,-44 22,-80 54,-92 c6,34 -8,68 -42,92 Z M162,844 c24,-22 52,-32 78,-28 c-12,26 -36,38 -72,34 Z"/>
+        <path class="pg-fill-sprig" d="M1015,790 c-20,-32 -14,-68 8,-88 c14,26 14,58 2,86 Z M1028,792 c4,-40 24,-72 52,-82 c4,30 -10,62 -40,82 Z M1038,794 c22,-20 48,-28 72,-22 c-10,24 -34,34 -66,30 Z"/>
+      </g>
+      <path class="pg-fill-hill-far" d="M-20,560 C250,410 530,575 820,475 C1015,410 1135,470 1220,445 L1220,1620 L-20,1620 Z"/>
+      <path class="pg-fill-hill-mid" d="M-20,505 C265,610 570,435 885,530 C1065,585 1155,515 1220,540 L1220,1620 L-20,1620 Z"/>
+      <path class="pg-fill-meadow" d="M-20,600 C320,555 740,625 1220,570 L1220,1620 L-20,1620 Z"/>
+    </svg>
+    <svg class="pg-scene pg-scene-dusk" viewBox="0 0 1200 1600" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="pg-dusk-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" class="pg-stop-dusk-top"/>
+          <stop offset="28%" class="pg-stop-dusk-mid"/>
+          <stop offset="48%" class="pg-stop-dusk-peach"/>
+        </linearGradient>
+      </defs>
+      <rect width="1200" height="1600" fill="url(#pg-dusk-grad)"/>
+      <path class="pg-fill-dusk-1" d="M-20,540 C260,460 540,565 860,490 C1040,450 1150,495 1220,480 L1220,1620 L-20,1620 Z"/>
+      <path class="pg-fill-dusk-2" d="M-20,620 C240,680 560,545 880,625 C1070,670 1150,600 1220,625 L1220,1620 L-20,1620 Z"/>
+      <path class="pg-fill-dusk-3" d="M-20,730 C300,660 640,765 960,695 C1100,665 1170,700 1220,690 L1220,1620 L-20,1620 Z"/>
+      <path class="pg-fill-dusk-4" d="M-20,860 C280,925 660,810 980,885 C1110,915 1175,875 1220,890 L1220,1620 L-20,1620 Z"/>
+    </svg>
+    <svg class="pg-scene pg-scene-bokeh" viewBox="0 0 1200 1600" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="pg-bokeh-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" class="pg-stop-bokeh-top"/>
+          <stop offset="100%" class="pg-stop-bokeh-low"/>
+        </linearGradient>
+      </defs>
+      <rect width="1200" height="1600" fill="url(#pg-bokeh-grad)"/>
+      <circle cx="180" cy="260" r="145" class="pg-orb-aqua"/>
+      <circle cx="960" cy="340" r="190" class="pg-orb-white"/>
+      <circle cx="440" cy="720" r="220" class="pg-orb-aqua-soft"/>
+      <circle cx="1020" cy="980" r="155" class="pg-orb-aqua"/>
+      <circle cx="240" cy="1260" r="210" class="pg-orb-white-soft"/>
+      <circle cx="780" cy="1420" r="170" class="pg-orb-aqua-soft"/>
+    </svg>
+  </div>
   <a id="skip-workspace" class="workspace-skip" href="#main">跳到工作区</a>
   <div id="shell" class="workspace-frame" hidden>
     <aside id="workspace-nav" class="workspace-rail"></aside>
@@ -25,8 +75,13 @@
         <div id="room-history" class="detail-stack"></div>
         <form id="room-compose" class="settings-section" aria-label="发送消息">
           <label class="field" id="room-to">发给<select id="room-recipient" name="botId"></select></label>
-          <label class="field">消息<textarea id="room-text" name="text" rows="3" maxlength="24000" required placeholder="说说想法，或者直接交代工作…"></textarea></label>
-          <button type="submit" class="primary">发送</button>
+          <label class="field">消息<textarea id="room-text" name="text" rows="3" maxlength="24000" placeholder="说说想法，或者直接交代工作…"></textarea></label>
+          <input id="room-image-picker" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+          <div id="room-attachments" class="room-attachments" hidden></div>
+          <div class="room-compose-foot">
+            <button id="room-attach" type="button" class="compact" aria-label="添加图片" title="添加图片（JPG / PNG / WebP，最多 3 张）"><svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#photo-plus"/></svg><span>添加图片</span></button>
+            <button type="submit" class="primary">发送</button>
+          </div>
         </form>
       </section>
       <div id="board">
@@ -97,7 +152,7 @@
                 <p id="lan-setup-status" role="status"></p>
               </div>
               <div id="lan-pairing" class="lan-pairing" hidden>
-                <img id="lan-qr" class="settings-qr" alt="局域网配对二维码" width="116" height="116">
+                <img id="lan-qr" class="settings-qr" alt="局域网配对二维码" width="232" height="232">
                 <div class="lan-credentials">
                   <label class="field"><span>访问地址</span><input id="lan-url" readonly></label>
                   <label class="field"><span>配对码</span><input id="lan-pin" class="pair-code" readonly></label>
@@ -220,7 +275,8 @@
   </div>
   <main id="gate" class="gate">
     <div class="gate-card">
-      <div class="workspace-brand"><img src="./pip.png" width="36" height="36" alt="">Pip</div>
+      <img class="pg-gate-logo" src="./pip.png" width="88" height="88" alt="">
+      <p class="pg-eyebrow">PIP WORKSPACE</p>
       <h1 id="gate-title">连接工作台</h1>
       <p id="gate-description">正在连接本机服务…</p>
       <form id="pair" hidden>

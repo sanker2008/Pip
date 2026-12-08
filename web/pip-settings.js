@@ -27,6 +27,43 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     $(id).classList.toggle('error', error);
   }
 
+  async function setQrImage(img, src) {
+    if (!src) {
+      delete img.dataset.qrSource;
+      img.removeAttribute('src');
+      return;
+    }
+    if (img.dataset.qrSource === src) return;
+    img.dataset.qrSource = src;
+    try {
+      const probe = new Image();
+      probe.src = src;
+      await probe.decode();
+      if (img.dataset.qrSource !== src) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = probe.naturalWidth;
+      canvas.height = probe.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(probe, 0, 0);
+      const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const px = frame.data;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i] > 200 && px[i + 1] > 200 && px[i + 2] > 200) {
+          px[i + 3] = 0;
+        } else {
+          px[i] = 255;
+          px[i + 1] = 255;
+          px[i + 2] = 255;
+          px[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(frame, 0, 0);
+      if (img.dataset.qrSource === src) img.src = canvas.toDataURL('image/png');
+    } catch {
+      if (img.dataset.qrSource === src) img.src = src;
+    }
+  }
+
   function request(path = '', data, signal = scope?.signal) {
     return api(endpoint + path, data === undefined ? 'GET' : 'POST', data, signal);
   }
@@ -129,8 +166,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
       $('tail-pairing').hidden = !state.url;
       $('tail-url').value = state.url;
       $('tail-pin').value = $('lan-pin').value;
-      if (state.image) $('tail-qr').src = state.image;
-      else $('tail-qr').removeAttribute('src');
+      void setQrImage($('tail-qr'), state.image || '');
       feedback('tail-status', state.message || (state.enabled ? '已开启，手机扫码后输入配对码。' : '已关闭'));
       if (state.enabled) tailTimer = setTimeout(() => {
         if (!signal.aborted) void loadTail(signal);
@@ -164,8 +200,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
       $('lan-setup').hidden = lan || !canEnableLan;
       $('lan-pairing').hidden = !lan;
       renderLanStatus(0, lan ? '正在读取在线状态…' : '');
-      if (lan) $('lan-qr').src = image;
-      else $('lan-qr').removeAttribute('src');
+      void setQrImage($('lan-qr'), lan ? image : '');
       $('lan-url').value = url;
       $('lan-pin').value = pin;
       void loadTail(signal);
@@ -281,8 +316,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     $('devices-invite').hidden = !configured || !online || Boolean(image || code);
     $('devices-invite').disabled = command;
     $('devices-pairing').hidden = !image;
-    if (image && $('devices-qr').getAttribute('src') !== image) $('devices-qr').src = image;
-    if (!image) $('devices-qr').removeAttribute('src');
+    void setQrImage($('devices-qr'), image || '');
     $('devices-approval').hidden = !code;
     $('devices-approve').disabled = command;
     $('devices-code').textContent = code || '';
@@ -555,7 +589,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
       devices = editing = confirmingRevoke = undefined;
       command = confirmingDisable = false;
       for (const id of ['devices-controls', 'devices-pairing', 'devices-approval', 'devices-confirm-disable', 'devices-list-section']) $(id).hidden = true;
-      $('devices-qr').removeAttribute('src');
+      void setQrImage($('devices-qr'), '');
       $('devices-code').textContent = '';
       $('devices-list').replaceChildren();
       feedback('devices-feedback');

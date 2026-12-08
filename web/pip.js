@@ -42,6 +42,7 @@ let seq = 0;
 let currentPage;
 let landingPage = 'team';
 let drawerOpen = false;
+let progressFilter = 'all';
 const filters = {
   runs: {query:'', status:'all', labels:[['all','全部'],['attention','等我处理'],['active','进行中'],['completed','已完成'],['failed','执行失败'],['interrupted','已停止']]},
   team: {query:'', status:'all', labels:[['all','全部'],['active','工作中'],['idle','待命']]},
@@ -64,7 +65,9 @@ async function api(path, method = 'GET', body, signal) {
   return result;
 }
 function gate(needPair, message = '') {
-  document.body.classList.remove('cave-home');
+  document.body?.classList?.remove('cave-home');
+  document.body?.setAttribute?.('data-gated', 'true');
+  document.body?.setAttribute?.('data-scene', 'meadow');
   drawerOpen = false;
   state.online = false;
   state.paired = false;
@@ -188,7 +191,51 @@ function newRoom(group, botId) {
 }
 
 const roomDrafts = new Map();
+const roomAttachments = new Map();
+const roomImageLimit = 3 * 1024 * 1024;
+const roomImageMax = 3;
 let composingRoom;
+const currentRoomImages = (id = composingRoom) => {
+  if (!id) return [];
+  if (!roomAttachments.has(id)) roomAttachments.set(id, []);
+  return roomAttachments.get(id);
+};
+function renderRoomAttachments() {
+  const box = $('room-attachments');
+  const list = currentRoomImages();
+  box.hidden = !list.length;
+  update('room-attachments', list.map((item, idx) =>
+    '<div class="room-attachment-tile"><img src="' + html(item.url) + '" alt="' + html(item.name || '待发送图片') + '">' +
+    '<button type="button" class="room-attachment-remove" data-action="room-remove-image" data-id="' + idx + '" aria-label="移除图片">×</button></div>'
+  ).join(''));
+}
+async function addRoomFiles(files) {
+  if (!composingRoom) return;
+  const list = currentRoomImages();
+  for (const file of files) {
+    if (list.length >= roomImageMax) { toast('每条消息最多添加 3 张图片。'); break; }
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || !file.size || file.size > roomImageLimit) {
+      toast('请选择不超过 3 MB 的 JPG、PNG 或 WebP 图片。');
+      continue;
+    }
+    try {
+      const url = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const probe = new Image();
+      probe.src = url;
+      await probe.decode();
+      if (currentRoomImages().length >= roomImageMax) break;
+      currentRoomImages().push({ url, name: file.name || 'image' });
+    } catch {
+      toast('无法读取图片，请选择其他图片。');
+    }
+  }
+  renderRoomAttachments();
+}
 function drawRoom(id) {
   const room = state.data.rooms?.find(item => item.id === id);
   $('room-compose').hidden = !room;
@@ -200,29 +247,67 @@ function drawRoom(id) {
     $('room-text').value = roomDrafts.get(id) || '';
     composingRoom = id;
   }
+  renderRoomAttachments();
   $('room-to').hidden = memberIds.length < 2;
   update('room-recipient','<option value="">全体成员</option>' + memberIds.map(id =>
     '<option value="' + html(id) + '">' + html(botName(id)) + '</option>').join(''));
   const replies = state.data.runs.filter(run => run.roomId === id).toReversed();
-  update('room-history',(room?.messages || []).map(message =>
-    '<article class="sheet"><strong>你</strong><small> · ' + html(dateTime(message.createdAt)) + '</small><pre class="result">' + html(message.text) + '</pre></article>' +
-    replies.filter(run => run.messageId === message.id).map(run =>
-      '<article class="sheet"><strong>' + html(run.speaker) + (run.review ? ' · 群内汇总' : '') + '</strong> <a href="#runs/' +
-      encodeURIComponent(run.id) + '">' + html(run.waitingForPermission ? '等待授权' : statuses[run.status]) + '</a><pre class="result">' +
-      html(run.result || run.error || run.progress || '') + '</pre></article>').join('')).join(''));
+  const safeImageSrc = src => typeof src === 'string' && /^\/api\/images\/[a-f0-9]{64}\.(jpeg|png|webp|gif)$/.test(src) ? src : '';
+  update('room-history',(room?.messages || []).map(message => {
+    const media = (message.images || []).map(item => safeImageSrc(item?.src)).filter(Boolean);
+    const mediaMarkup = media.length ? '<div class="room-bubble-media">' + media.map(src =>
+      '<a href=".' + html(src) + '" target="_blank" rel="noopener"><img src=".' + html(src) + '?thumbnail=1" alt="已发送的图片" loading="lazy"></a>'
+    ).join('') + '</div>' : '';
+    const textMarkup = message.text ? '<pre class="result">' + html(message.text) + '</pre>' : '';
+    return '<article class="sheet pg-bubble-user"><strong class="pg-speaker">你</strong><small> · ' + html(dateTime(message.createdAt)) + '</small>' + mediaMarkup + textMarkup + '</article>' +
+      replies.filter(run => run.messageId === message.id).map(run =>
+        '<article class="sheet pg-bubble-bot"><strong class="pg-speaker">' + html(run.speaker) + (run.review ? ' · 群内汇总' : '') + '</strong> <a href="#runs/' +
+        encodeURIComponent(run.id) + '">' + html(run.waitingForPermission ? '等待授权' : statuses[run.status]) + '</a><pre class="result">' +
+        html(run.result || run.error || run.progress || '') + '</pre></article>').join('');
+  }).join(''));
 }
 const pendingMessages = new Map();
+$('room-attach').onclick = () => $('room-image-picker').click();
+$('room-image-picker').addEventListener('change', event => {
+  const files = [...(event.currentTarget.files || [])];
+  event.currentTarget.value = '';
+  if (files.length) void addRoomFiles(files);
+});
+$('room-text').addEventListener('paste', event => {
+  const files = [...(event.clipboardData?.files || [])].filter(file => /^image\/(jpeg|png|webp)$/.test(file.type));
+  if (files.length) {
+    event.preventDefault();
+    void addRoomFiles(files);
+  }
+});
+$('room-compose').addEventListener('dragover', event => {
+  if ([...(event.dataTransfer?.types || [])].includes('Files')) {
+    event.preventDefault();
+    $('room-compose').classList.toggle('is-dragover', true);
+  }
+});
+$('room-compose').addEventListener('dragleave', () => $('room-compose').classList.toggle('is-dragover', false));
+$('room-compose').addEventListener('drop', event => {
+  $('room-compose').classList.toggle('is-dragover', false);
+  const files = [...(event.dataTransfer?.files || [])].filter(file => /^image\/(jpeg|png|webp)$/.test(file.type));
+  if (files.length) {
+    event.preventDefault();
+    void addRoomFiles(files);
+  }
+});
 $('room-compose').onsubmit = async event => {
   event.preventDefault();
   const id = composingRoom;
   const input = $('room-text');
   const text = input.value.trim();
-  if (!text || !id) return;
+  const images = currentRoomImages(id).map(item => item.url);
+  if ((!text && !images.length) || !id) return;
   const botId = $('room-recipient').value;
+  const signature = JSON.stringify([text, botId, images.length, images[0]?.slice(0, 64) || '']);
   const previous = pendingMessages.get(id);
-  const message = previous?.text === text && previous.botId === botId ? previous :
-    { text, botId, clientId: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-') };
-  pendingMessages.set(id,message);
+  const message = previous?.signature === signature ? previous.payload :
+    { text, botId, images, clientId: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-') };
+  pendingMessages.set(id, { signature, payload: message });
   const button = event.submitter;
   button.disabled = true;
   try {
@@ -230,6 +315,8 @@ $('room-compose').onsubmit = async event => {
     pendingMessages.delete(id);
     if (id === composingRoom && input.value.trim() === text) input.value = '';
     if (roomDrafts.get(id)?.trim() === text) roomDrafts.delete(id);
+    roomAttachments.delete(id);
+    if (id === composingRoom) renderRoomAttachments();
     await refresh();
   } catch (error) { toast(error.message); }
   finally { button.disabled = false; }
@@ -246,7 +333,8 @@ function botProfile(bot, planId) {
     html(scheduleLabel(task)) + (task.schedule.kind !== 'now' && !task.enabled ? ' · 未启用' : '') + '</summary>' +
     forms.taskDetail(task).markup + '</details>').join('');
   const runs = sortedRuns().filter(r => r.botId === bot.id).slice(0,5).map(r => runRow(r,false)).join('');
-  return '<div class="detail-stack"><div class="actions">' + action('新建对话','room-new',bot.id,'primary') +
+  return '<div class="detail-stack"><div class="actions">' + action('进入对话','bot-chat',bot.id,'primary') +
+    action('新话题','room-new',bot.id) +
     action('编辑伙伴','bot-edit',bot.id) + action('记忆与成长','bot-memory',bot.id) +
     (isDesktop && engineOf(bot) === 'antigravity' ? action('在 Antigravity 桌面新建会话','agy-sidecar',bot.id) : '') + '</div>' +
     roomList(bot.id) + '<section><div class="section-head"><h3>项目会话</h3>' + action('＋ 绑定项目','bind',bot.id,'compact') +
@@ -310,7 +398,8 @@ function draw(navigate=false) {
   const {page,id,planId} = locationView();
   const changed = currentPage !== page;
   currentPage = page;
-  if (page !== 'team') document.body.classList.remove('cave-home');
+  document.body?.classList?.remove('cave-home');
+  document.body?.setAttribute?.('data-scene', page === 'room' ? 'bokeh' : (page === 'runs' || page === 'settings') ? 'dusk' : 'meadow');
   setWorkspacePage(page);
   $('settings').hidden = page !== 'settings';
   $('board').hidden = page === 'settings' || page === 'room';
@@ -346,24 +435,17 @@ function draw(navigate=false) {
   const selected = id ? entries.find(entry => encodeURIComponent(entry.id) === id) : page === 'team' ? undefined : visible[0];
   const hasDetail = Boolean(selected);
   const teamHome = page === 'team' && !hasDetail;
-  if (!teamHome) drawerOpen = false;
-  document.body.classList.toggle('cave-home', teamHome);
+  drawerOpen = false;
   $('board').dataset.page = page;
   $('board').classList.toggle('team-home', teamHome);
   $('board').classList.toggle('team-detail', page === 'team' && hasDetail);
-  const overviewMarkup = teamHome ? monsters.overview() : '';
-  $('team-overview').hidden = !overviewMarkup;
-  $('talent-market').hidden = !teamHome;
+  const attentionMarkup = teamHome ? monsters.attentionBanner() : '';
+  $('team-overview').hidden = !attentionMarkup;
+  if (attentionMarkup) update('team-overview', attentionMarkup);
+  $('talent-market').hidden = true;
   $('collection-heading').hidden = true;
-  $('board-layout').classList.toggle('team-layout', teamHome);
-  if (teamHome) {
-    if (overviewMarkup) update('team-overview', overviewMarkup);
-    update('talent-market', monsters.market());
-    update('workbench-aside', '<div class="cave-drawer-head"><button type="button" class="cave-drawer-close" data-action="drawer-close" aria-label="收起抽屉">' + icon('x') + '</button></div><div class="cave-drawer-body">' + roomList() + monsters.sidebar() + '</div>');
-    const summary = workbenchSummary(state.data);
-    update('drawer-toggle', icon(drawerOpen ? 'chevron-right' : 'chevron-left') + (summary.active ? '<span class="cave-drawer-badge' + (summary.waiting ? ' waiting' : '') + '">' + summary.active + '</span>' : ''));
-  }
-  syncDrawer(teamHome);
+  $('board-layout').classList.toggle('team-layout', false);
+  syncDrawer(false);
   $('board-layout').dataset.selected = id && hasDetail ? 'true' : 'false';
   $('inspector').hidden = !hasDetail;
   $('board-layout').classList.toggle('has-detail',hasDetail);
@@ -372,16 +454,17 @@ function draw(navigate=false) {
     $('search').value = filter.query;
     $('search').placeholder = page === 'team' ? '搜索伙伴、引擎或技能' : '搜索名称、伙伴或项目';
   }
-  const primary = page === 'team' ? (bots.length >= 2 ? action('群聊','group-new','') : '') + action(teamHome ? '＋ 伙伴' : '＋ 添加伙伴','bot-new','','primary') :
+  const primary = page === 'team' ? (bots.length >= 2 ? action('群聊','group-new','') : '') + action('＋ 添加伙伴','bot-new','','') :
     '';
-  const refreshBtn = teamHome
-    ? '<button type="button" class="refresh-button icon-only" data-action="refresh-view" aria-label="刷新" title="刷新">' + icon('refresh') + '</button>'
-    : action('刷新','refresh-view','','refresh-button');
+  const refreshBtn = action('刷新','refresh-view','','refresh-button');
   const title = pageNames[page];
-  const subtitle = teamHome ? '' : page === 'team' ? '查看伙伴配置、项目会话和工作记录。' :
+  const summary = workbenchSummary(state.data);
+  const subtitleParts = [summary.companions ? summary.companions + ' 位伙伴' : '', summary.active ? summary.active + ' 项进行中' : '', summary.waiting ? summary.waiting + ' 项待授权' : '', summary.projects ? summary.projects + ' 个项目' : ''].filter(Boolean);
+  const subtitle = teamHome ? (subtitleParts.length ? subtitleParts.join(' · ') : '查看伙伴动态、最新工作进度与产出交付。') :
+    page === 'team' ? '查看伙伴配置、项目会话和工作记录。' :
     '查看任务进度、执行结果和交付文件。';
   update('page-heading','<div class="page-breadcrumb"><span>Pip</span><span aria-hidden="true">/</span>' + pageNames[page] + '</div>' +
-    '<header class="page-head"><div class="page-title"><h1 tabindex="-1">' + title + '</h1>' + (subtitle ? '<p>' + subtitle + '</p>' : '') + '</div>' +
+    '<header class="page-head"><div class="page-title"><div class="pg-head-brand"><img class="pg-head-logo" src="./pip.png" width="44" height="44" alt=""><div><p class="pg-eyebrow">PIP WORKSPACE</p><h1 tabindex="-1">' + title + '</h1></div></div>' + (subtitle ? '<p>' + subtitle + '</p>' : '') + '</div>' +
     '<div class="actions">' + refreshBtn + primary + '</div></header>');
   update('status-filters',filter.labels.map(([value,label]) =>
     '<button type="button" data-action="filter" data-id="' + value + '" aria-pressed="' + (filter.status === value) + '">' +
@@ -397,8 +480,17 @@ function draw(navigate=false) {
   const emptyState = query || filter.status !== 'all' ? '<div class="empty-state"><h2>' + emptyTitle + '</h2>' +
     action('清除筛选','clear-filters','') + '</div>' : page === 'runs' ? '<div class="empty-state">' + icon('terminal') +
     '<h2>还没有运行记录</h2><p>在对话里给伙伴交代工作后，可以在这里查看进度和结果。</p><a class="button" href="#team">前往工作台</a></div>' : monsters.empty();
-  update('content',teamHome ? monsters.scene(visible,emptyState,filter.status + ':' + query) : rows ? '<div class="record-list">' + rows + '</div>' : emptyState);
-  if (teamHome) monsters.placeMarket($('talent-market'));
+  const homeMarkup = teamHome
+    ? '<div class="wb-home-grid">' +
+        '<section class="wb-home-bots" aria-label="伙伴工位">' +
+          (entries.length ? '<div class="wb-section-head"><h2>伙伴工位</h2><span class="page-count">' +
+            visible.length + (visible.length !== bots.length ? ' / ' + bots.length : '') + '</span></div>' : '') +
+          monsters.scene(visible, emptyState) +
+        '</section>' +
+        '<section class="wb-home-progress">' + monsters.progressPanel(progressFilter) + '</section>' +
+      '</div>'
+    : rows ? '<div class="record-list">' + rows + '</div>' : emptyState;
+  update('content', homeMarkup);
   if (!selected) {
     forms.clearDetail();
   } else {
@@ -447,6 +539,7 @@ async function refresh(force=false) {
     const first = !state.paired;
     if (first) landingPage = 'team';
     state.online = state.paired = true;
+    document.body?.setAttribute?.('data-gated', 'false');
     $('shell').hidden = false;
     $('gate').hidden = true;
     $('offline').hidden = true;
@@ -619,6 +712,36 @@ document.addEventListener('click', async event => {
   }
   if (name === 'refresh') return void refresh(true);
   if (name === 'close') return $('dialog').close();
+  if (name === 'progress-filter') {
+    progressFilter = id;
+    return draw();
+  }
+  if (name === 'room-remove-image') {
+    const index = Number(id);
+    const list = currentRoomImages();
+    if (Number.isInteger(index) && index >= 0 && index < list.length) {
+      list.splice(index, 1);
+      renderRoomAttachments();
+    }
+    return;
+  }
+  if (name === 'bot-chat') {
+    const existing = (state.data.rooms || []).filter(r => r.botIds?.length === 1 && r.botIds[0] === id).at(-1);
+    if (existing) {
+      location.hash = 'room/' + encodeURIComponent(existing.id);
+      return;
+    }
+    el.disabled = true;
+    try {
+      const room = await api(wb + '/rooms', 'POST', { title: '与' + botName(id) + '的对话', botIds: [id] });
+      await refresh();
+      location.hash = 'room/' + encodeURIComponent(room.id);
+    } catch (e) {
+      toast(e.message);
+      el.disabled = false;
+    }
+    return;
+  }
   if (name === 'bot-template') return forms.openBot(null,roleTemplates[id]);
   if (name === 'room-new' || name === 'group-new') return newRoom(name === 'group-new', id);
   if (name === 'recruit') {
@@ -667,15 +790,5 @@ document.addEventListener('visibilitychange',() => {
 });
 setInterval(() => { if (!document.hidden && state.paired && !refreshRequest) void refresh(); },4500);
 setInterval(presence,10000);
-setInterval(() => {
-  if (document.hidden || !state.paired || $('talent-market').hidden) return;
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
-  monsters.hopMarket($('talent-market'));
-}, 3400);
-if (typeof ResizeObserver !== 'undefined') {
-  new ResizeObserver(() => {
-    if ($('board').classList?.contains?.('team-home')) monsters.placeMarket($('talent-market'));
-  }).observe($('talent-market'));
-}
 if (remote && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 void refresh();

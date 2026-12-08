@@ -1,7 +1,9 @@
-const pages = [
+const primaryPages = [
   ['team', './#team', 'robot', '工作台'],
   ['runs', './#runs', 'terminal', '运行记录'],
-  ['chat', './chat', 'conversation', '会话'],
+];
+const utilityPages = [
+  ['chat', './chat', 'conversation', '底层会话'],
   ['settings', './#settings', 'settings', '设置'],
 ];
 
@@ -11,16 +13,18 @@ export function icon(name) {
 
 export function workspaceNav(active) {
   const rail = document.getElementById('workspace-nav');
-  const links = pages.map(([id, href, glyph, title]) =>
-    '<a data-page="' + id + '" href="' + href + '">' + icon(glyph) + '<span>' + title + '</span></a>');
-  rail.innerHTML = '<a class="workspace-brand" href="./"><img src="./pip.png" width="44" height="44" alt="">' +
+  const link = ([id, href, glyph, title], cls = '') =>
+    '<a data-page="' + id + '"' + (cls ? ' class="' + cls + '"' : '') + ' href="' + href + '">' +
+    icon(glyph) + '<span>' + title + '</span></a>';
+  rail.innerHTML = '<a class="workspace-brand" href="./"><img class="pg-brand-logo" src="./pip.png" width="44" height="44" alt="">' +
     '<span class="workspace-brand-copy"><span class="workspace-brand-name">Pip<small id="workbench-version" hidden></small></span>' +
-    '<span class="workspace-brand-subtitle">AI 工作空间</span></span></a>' +
+    '<span class="workspace-brand-subtitle">Bot 工作空间</span></span></a>' +
     '<p class="workspace-caption" aria-hidden="true">WORKSPACE</p>' +
-    '<nav class="workspace-pages" aria-label="Pip 工作台">' + links.slice(0, -1).join('') +
-    '<div class="workspace-utility">' + links.at(-1) + '</div></nav>' +
-    '<div class="workspace-companion"><img src="./avatars/monster-07.png" width="44" height="44" alt="" loading="lazy">' +
-    '<p>管理伙伴与项目<br>查看任务进度</p></div>' +
+    '<nav class="workspace-pages" aria-label="Pip 工作台">' +
+    primaryPages.map(item => link(item)).join('') +
+    '<div class="workspace-utility">' +
+    utilityPages.map(item => link(item, item[0] === 'chat' ? 'workspace-utility-link' : '')).join('') +
+    '</div></nav>' +
     '<div class="workspace-connection"><i aria-hidden="true"></i><span id="workspace-device">本机服务</span></div>';
   setWorkspacePage(active);
 }

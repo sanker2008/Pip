@@ -7,12 +7,29 @@
   <title>会话 · Pip</title>
   <link rel="icon" href="./pip.png" type="image/png">
   <script src="./theme.js"></script>
+  <link rel="stylesheet" href="./theme-tokens.css">
   <link rel="stylesheet" href="./workspace.css">
   <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./cave-workbench.css">
   <script src="./app.js" type="module"></script>
 </head>
-<body>
+<body data-scene="bokeh">
+  <div class="pg-backdrop" aria-hidden="true">
+    <svg class="pg-scene pg-scene-bokeh" viewBox="0 0 1200 1600" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="pg-bokeh-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" class="pg-stop-bokeh-top"/>
+          <stop offset="100%" class="pg-stop-bokeh-low"/>
+        </linearGradient>
+      </defs>
+      <rect width="1200" height="1600" fill="url(#pg-bokeh-grad)"/>
+      <circle cx="180" cy="260" r="145" class="pg-orb-aqua"/>
+      <circle cx="960" cy="340" r="190" class="pg-orb-white"/>
+      <circle cx="440" cy="720" r="220" class="pg-orb-aqua-soft"/>
+      <circle cx="1020" cy="980" r="155" class="pg-orb-aqua"/>
+      <circle cx="240" cy="1260" r="210" class="pg-orb-white-soft"/>
+      <circle cx="780" cy="1420" r="170" class="pg-orb-aqua-soft"/>
+    </svg>
+  </div>
   <main id="gate" class="gate">
     <form id="pair-form" class="pair-card">
       <img class="mark" src="./pip.png" alt="">
@@ -32,7 +49,7 @@
       <header class="sidebar-head">
         <h1>会话</h1>
         <select id="thread-grouping" aria-label="会话分组"><option value="project">按项目</option><option value="status">按状态</option></select>
-        <button id="new" type="button" class="primary icon-button" aria-label="新会话"><svg class="icon" aria-hidden="true"><use href="./icons.svg#plus"/></svg><span class="new-label">新会话</span></button>
+        <button id="new" type="button" class="quiet icon-button" aria-label="新会话" title="新会话"><svg class="icon" aria-hidden="true"><use href="./icons.svg#plus"/></svg></button>
       </header>
       <div class="engine-switch" role="group" aria-label="会话引擎">
         <button id="engine-codex" class="tab" type="button" aria-pressed="true">Codex</button>

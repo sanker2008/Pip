@@ -278,3 +278,77 @@ test('pickMarketHoppers and hopMarket pick distinct NPCs with speech bubbles and
     assert.equal(wave1.includes(idx), false, 'next wave should avoid repeating previous hoppers');
   }
 });
+
+test('attentionBanner, card, scene, and progressPanel surface live work without inline styles or 6-bot pagination', () => {
+  const bots = Array.from({ length: 8 }, (_, index) => ({
+    id: 'bot-' + (index + 1),
+    name: '伙伴 ' + (index + 1),
+    engine: index % 2 === 0 ? 'codex' : 'antigravity',
+    instructions: '负责处理第 ' + (index + 1) + ' 类工作任务。',
+  }));
+  const runs = [
+    run('r-wait', 'running', {
+      botId: 'bot-2',
+      title: '生成角色三视图',
+      waitingForPermission: true,
+      threadId: 'thread-wait',
+      createdAt: '2026-12-08T03:00:00.000Z',
+    }),
+    run('r-work', 'running', {
+      botId: 'bot-1',
+      title: '编写第 6 集剧本',
+      progress: '正在整理第三场对白',
+      roomId: 'room-1',
+      createdAt: '2026-12-08T02:50:00.000Z',
+    }),
+    run('r-fail', 'failed', {
+      botId: 'bot-3',
+      title: '导出音频轨',
+      error: '缺少 ffmpeg 依赖',
+      createdAt: '2026-12-08T02:30:00.000Z',
+    }),
+    run('r-done', 'completed', {
+      botId: 'bot-4',
+      title: '整理分镜说明',
+      result: '已完成第 5 集全部镜号与景别标注',
+      threadId: 'thread-done',
+      createdAt: '2026-12-08T02:00:00.000Z',
+    }),
+  ];
+  const workbench = createMonsterWorkbench({
+    state: { data: { bots, runs, bindings: [] } },
+    html: String,
+    icon: name => `<svg data-icon="${name}"></svg>`,
+    action: (label, name, id, cls) => `<button data-action="${name}" data-id="${id}" class="${cls || ''}">${label}</button>`,
+    botAvatar: bot => `<span class="bot-avatar">${bot.id}</span>`,
+    engineLabel: bot => (bot.engine === 'antigravity' ? 'Antigravity' : 'Codex'),
+    botName: id => bots.find(b => b.id === id)?.name || id,
+    dateTime: value => value.slice(11, 16),
+    statuses: { queued: '排队中', running: '执行中', completed: '已完成', failed: '执行失败', interrupted: '已停止' },
+  });
+
+  const attention = workbench.attentionBanner();
+  assert.equal(/\sstyle="/i.test(attention), false);
+  assert.match(attention, /待我处理（2）/);
+  assert.match(attention, /立即审批/);
+  assert.match(attention, /生成角色三视图/);
+  assert.match(attention, /导出音频轨/);
+
+  const grid = workbench.scene(bots, '<p>empty</p>');
+  assert.equal(/\sstyle="/i.test(grid), false);
+  assert.equal((grid.match(/class="wb-bot-card"/g) || []).length, 8);
+  assert.equal(grid.includes('cave-pager'), false);
+  assert.match(grid, /data-action="bot-chat" data-id="bot-1"/);
+  assert.match(grid, /正在整理第三场对白/);
+
+  const allProgress = workbench.progressPanel('all');
+  assert.equal(/\sstyle="/i.test(allProgress), false);
+  assert.match(allProgress, /最新工作进度/);
+  assert.match(allProgress, /编写第 6 集剧本/);
+  assert.match(allProgress, /整理分镜说明/);
+  assert.match(allProgress, /查看产出/);
+
+  const completedOnly = workbench.progressPanel('completed');
+  assert.match(completedOnly, /整理分镜说明/);
+  assert.equal(completedOnly.includes('编写第 6 集剧本'), false);
+});

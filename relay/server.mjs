@@ -30,6 +30,7 @@ for (const [name, file, type] of [
   ['chat', 'web/index.html', 'text/html'],
   ['pip.css', 'web/pip.css', 'text/css'],
   ['cave-workbench.css', 'web/cave-workbench.css', 'text/css'],
+  ['theme-tokens.css', 'web/theme-tokens.css', 'text/css'],
   ['workspace.css', 'web/workspace.css', 'text/css'],
   ['workspace.js', 'web/workspace.js', 'text/javascript'],
   ['pip.js', 'web/pip.js', 'text/javascript'],

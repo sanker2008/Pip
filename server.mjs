@@ -433,8 +433,10 @@ async function handle(req, res) {
   if (path === '/api/workbench' || path.startsWith('/api/workbench/')) {
     const canUploadAvatar = (req.method === 'POST' && path === '/api/workbench/bots') ||
       (req.method === 'PATCH' && /^\/api\/workbench\/bots\/[\w-]+$/.test(path));
+    const sendingRoomMessage = req.method === 'POST' && /^\/api\/workbench\/rooms\/[\w-]+\/messages$/.test(path);
     const importingMemory = req.method === 'POST' && /^\/api\/workbench\/bots\/[\w-]+\/memory\/import$/.test(path);
-    const limit = importingMemory ? maxMemoryBundleBytes + 64 * 1024 : 256 * 1024 + (canUploadAvatar ? imageLimit * 4 / 3 : 0);
+    const limit = importingMemory ? maxMemoryBundleBytes + 64 * 1024 :
+      sendingRoomMessage ? imageRequestLimit : 256 * 1024 + (canUploadAvatar ? imageLimit * 4 / 3 : 0);
     const data = ['POST', 'PATCH'].includes(req.method) ? await body(req, limit) : {};
     return json(res, 200, await workbench.request(req.method, path, data) ?? {});
   }
