@@ -533,7 +533,8 @@ async function handle(req, res) {
     else if (result.run) result.run = visibleRun(result.run, session.desktop && req.headers['x-pip-local-desktop'] === '1');
     const bot = workbench.botForThread(id);
     if (bot) result.plans = workbench.scheduledForThread(id);
-    if (bot) result.bot = { id: bot.id, name: bot.name, model: bot.model, engine, avatarUrl: bot.avatarUrl, avatarBackground: bot.avatarBackground };
+    if (bot) result.bot = { id: bot.id, name: bot.name, model: bot.model, effort: bot.effort, engine,
+      avatarUrl: bot.avatarUrl, avatarBackground: bot.avatarBackground };
     return json(res, 200, result);
   }
   if (!action || action === 'models' || req.method !== 'POST') throw new HttpError(405, '此请求方式不可用。');
@@ -554,9 +555,12 @@ async function handle(req, res) {
   }
   if (action === 'send') {
     const model = payload.model == null ? undefined : input(payload.model, 256, '模型');
+    const effort = payload.effort == null ? undefined : input(payload.effort, 128, '推理等级');
     const bot = workbench.botForThread(id);
     const [prompt, images] = messageInput(payload);
-    const turnOptions = await workbench.prepareBotTurn(id, prompt, bot ?? {});
+    const turnOptions = await workbench.prepareBotTurn(id, prompt, {
+      model: bot?.model, skills: bot?.skills, instructions: bot?.instructions, defaultEffort: bot?.effort, effort,
+    });
     const result = await source.send(id, prompt, images, model, turnOptions);
     if (result.run) result.run = visibleRun(result.run, session.desktop && req.headers['x-pip-local-desktop'] === '1');
     return json(res, 202, result);

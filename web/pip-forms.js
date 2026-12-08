@@ -1,4 +1,5 @@
 import { avatarPresets, avatarBackgrounds, avatarBackgroundStyle, avatarBackgroundPresets, avatarBackground, applyAvatarBackgrounds, setAvatarBackground } from './avatar-presets.js';
+import { effortLabel, orderedEfforts } from './reasoning-effort.js';
 
 export function createForms(ctx) {
   const {state, html, api, wb, idPath, chat, byId, botName, projectLabel, scheduleLabel,
@@ -287,11 +288,14 @@ export function createForms(ctx) {
     const wizard = !bot;
     const initialEngine = engineOf(draft);
     const selected = new Set(draft.skills || []);
+    let selectedEffort = draft.effort || '';
     let avatar;
+    const effortField = '<label class="field bot-effort-field" for="bot-default-effort" hidden><span>推理等级</span>' +
+      '<select name="effort" id="bot-default-effort"></select></label>';
     const skillsAndModel = '<p class="sub" data-agy-settings hidden>模型在会话内选择，技能沿用本机 Antigravity 配置。请先在运行 Pip 的电脑上安装并登录 Antigravity CLI。</p>' +
       '<div class="form" data-codex-settings>' +
       field('模型',input('model',draft.model,'list="model-options" maxlength="200" placeholder="使用默认模型"') +
-        '<datalist id="model-options"></datalist>') +
+        '<datalist id="model-options"></datalist>') + effortField +
       '<fieldset class="bot-skills"><legend>技能</legend>' +
         field('搜索技能',input('skill-filter','','type="search" autocomplete="off"')) +
         '<p class="sub" data-skill-count role="status"></p><div class="skill-options" data-skill-options></div>' +
@@ -321,7 +325,7 @@ export function createForms(ctx) {
             '</div>' +
             '<input class="bot-model-input" data-codex-model name="model" value="' + html(draft.model) + '" list="model-options" maxlength="200" placeholder="默认模型" aria-label="模型">' +
             '<datalist id="model-options"></datalist>' +
-          '</div>' +
+          '</div>' + effortField +
           '<div class="bot-agy-note" data-agy-settings hidden>使用本机 Antigravity 配置</div>' +
           '<div class="bot-skills-studio" data-codex-settings>' +
             '<div class="bot-skill-bar">' +
@@ -373,7 +377,8 @@ export function createForms(ctx) {
         try {
           const saved = await api(bot ? idPath('bots',bot.id) : wb + '/bots',bot ? 'PATCH':'POST',
             {name,instructions,engine,
-              model:codex ? values.get('model').trim() : '',skills:codex ? [...selected] : [],avatar,
+              model:codex ? values.get('model').trim() : '', effort:codex ? selectedEffort : '',
+              skills:codex ? [...selected] : [],avatar,
               avatarBackground:values.get('avatarBackground') || null});
           if (wizard) return () => { ctx.showStation(saved.id); toast(saved.name + ' 已入职'); };
           return () => { location.hash = 'bot/' + encodeURIComponent(saved.id); toast('伙伴已保存'); };
@@ -480,9 +485,30 @@ export function createForms(ctx) {
         node.querySelector('[data-wizard-next]')?.click();
       }
     });
+    function renderEffort() {
+      const modelId = node.elements.model.value.trim();
+      const {models} = state.engines.codex.catalog;
+      const model = models.find(item => modelId ? item.id === modelId : item.isDefault);
+      const levels = model?.supportedReasoningEfforts || [];
+      const select = node.elements.effort;
+      const visible = node.elements.engine.value === 'codex' && levels.length > 0;
+      select.closest('label').hidden = !visible;
+      select.disabled = !visible;
+      // Preserve a saved preference when the catalog is temporarily unavailable on this computer.
+      if (model && !levels.includes(selectedEffort)) selectedEffort = '';
+      if (!visible) return;
+      select.innerHTML = option('', '跟随模型') + orderedEfforts(levels).map(level => option(level, effortLabel(level))).join('');
+      select.value = selectedEffort;
+    }
+    node.elements.model.addEventListener('input', () => {
+      selectedEffort = '';
+      renderEffort();
+    });
+    node.elements.effort.addEventListener('change', () => { selectedEffort = node.elements.effort.value; });
     function showCodexCatalog() {
       const {catalog,catalogError} = state.engines.codex;
       node.querySelector('#model-options').innerHTML = catalog.models.map(m => option(m.id,m.name || m.id)).join('');
+      renderEffort();
       renderSkills();
       node.querySelector('[data-catalog-note]').textContent = catalogError ? '暂时无法读取本机技能，可以手动添加。' : '';
     }
@@ -492,7 +518,7 @@ export function createForms(ctx) {
       if (modelBox) modelBox.hidden = !codex;
       node.querySelector('[data-codex-settings]').hidden = !codex;
       node.querySelector('[data-agy-settings]').hidden = codex;
-      if (!codex) return;
+      if (!codex) { renderEffort(); return; }
       showCodexCatalog();
       void loadCatalog('codex').then(() => {
         if (node.isConnected && node.elements.engine.value === 'codex') showCodexCatalog();

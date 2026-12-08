@@ -1,7 +1,8 @@
 import { messageMarkdown } from './message-markdown.mjs';
 import { stripMemoryBlocks } from './memory-protocol.mjs';
-import { workspaceNav } from './workspace.js';
+import { insertSwarmCommand, workspaceNav } from './workspace.js';
 import { avatarBackground, setAvatarBackground } from './avatar-presets.js';
+import { effortLabel, orderedEfforts } from './reasoning-effort.js';
 
 const $ = (id) => document.getElementById(id);
 workspaceNav('chat');
@@ -683,11 +684,17 @@ function renderChat(scrollDown = false) {
   updateChatContext();
   const antigravity = selectedAntigravity();
   const actor = state.bot?.name || engineNames[state.engine];
-  const model = modelChoices.get(state.selected.id)?.name || state.bot?.model || state.currentModelName || state.selected.model;
+  const choice = modelChoices.get(state.selected.id);
+  const model = choice?.name || state.bot?.model || state.currentModelName || state.selected.model;
+  const modelId = choice?.id || state.bot?.model || state.selected.model;
+  const effort = choice?.effort || ((!choice?.id || choice.id === state.bot?.model) && state.bot?.effort) ||
+    (modelId === state.selected.model && state.selected.effort);
   const modelButton = $('choose-model');
-  modelButton.textContent = model || '模型';
-  modelButton.setAttribute('aria-label', model ? '选择下一轮模型，当前选择 ' + model : '选择下一轮模型');
-  modelButton.title = model || '选择下一轮模型';
+  modelButton.replaceChildren(element('span', 'chat-model-name', model || '模型'));
+  if (effort) modelButton.append(element('span', 'chat-effort', effortLabel(effort)));
+  const modelSummary = [model, effort && '推理等级' + effortLabel(effort)].filter(Boolean).join('，');
+  modelButton.title = '选择下一轮模型' + (modelSummary ? '，当前选择 ' + modelSummary : '');
+  modelButton.setAttribute('aria-label', modelButton.title);
   modelButton.hidden = selectedArchived() || (antigravity && state.hasModelOptions === false);
   modelButton.disabled = historyUnavailable || state.sending || (antigravity && state.hasModelOptions === null);
   $('agy-model-status').hidden = !antigravity || state.hasModelOptions !== false;
@@ -698,12 +705,15 @@ function renderChat(scrollDown = false) {
   const canSteer = !antigravity && status?.status === 'inProgress' && Boolean(status.turnId);
   const permission = antigravity && isRunning(status) ? status.permission : null;
   $('run-status').textContent = status?.error || (permission ? '等待 Antigravity 权限确认' : '') || status?.notice ||
+    (antigravity && isRunning(status) && status.progress) ||
     (busy ? (status?.status === 'starting' ? '正在连接 ' + engineNames[state.engine] + '…' :
       (state.steered ? '已提交补充指令，' : '') + actor + ' 正在处理…') :
       status?.status === 'interrupted' ? '本轮已停止，可在这条会话继续发送。' : '');
   $('run-status').hidden = !$('run-status').textContent;
   $('run-status').classList.toggle('working', busy);
   $('composer').hidden = selectedArchived();
+  $('swarm-tools').hidden = !antigravity || historyUnavailable || !state.selected.availableCommands?.includes('swarm');
+  $('insert-swarm').disabled = state.sending;
   $('archived-note').hidden = !selectedArchived();
   const sendLabel = state.sending ? '发送中' : canSteer ? '补充' : '发送';
   const showSendIcon = !state.sending && !canSteer;
@@ -1395,15 +1405,25 @@ $('new-form').addEventListener('submit', (event) => {
 function rememberAntigravityModels(result) {
   state.hasModelOptions = Boolean(result.models.length);
   state.currentModelName = result.models.find(({ id }) => id === result.current)?.name || '';
+  state.selected.model = result.current;
+  state.selected.effort = result.currentEffort;
+  if (Array.isArray(result.availableCommands)) state.selected.availableCommands = result.availableCommands;
   state.supportsImages = result.supportsImages;
   if (!state.hasModelOptions) modelChoices.delete(state.selected.id);
 }
 
-async function probeAntigravityModels(id, selection) {
+async function probeAntigravityModels(id, selection, retryCommands = true) {
   try {
     const result = await api(threadPath(id, 'models'), undefined, state.conversationRequest.signal);
     if (selection !== state.selection) return;
     rememberAntigravityModels(result);
+    if (retryCommands && !Array.isArray(state.selected.availableCommands)) {
+      setTimeout(() => {
+        if (selection === state.selection && !Array.isArray(state.selected.availableCommands)) {
+          void probeAntigravityModels(id, selection, false);
+        }
+      }, 2000);
+    }
   } catch {
     if (selection !== state.selection) return;
     state.hasModelOptions = undefined;
@@ -1418,10 +1438,15 @@ $('choose-model').addEventListener('click', async () => {
   const selection = state.selection;
   const dialog = $('model-dialog');
   const option = $('model-option');
+  const effort = $('model-effort');
+  const effortHint = $('model-effort-hint');
   const apply = $('model-apply');
   const current = () => dialog.open && selection === state.selection && load === modelLoad;
   $('model-current').textContent = '';
   $('model-error').textContent = '';
+  option.onchange = null;
+  $('model-effort-label').hidden = effort.hidden = effort.disabled = true;
+  effortHint.hidden = true;
   option.replaceChildren(new Option('正在读取模型…', ''));
   option.disabled = apply.disabled = true;
   dialog.showModal();
@@ -1446,6 +1471,27 @@ $('choose-model').addEventListener('click', async () => {
       ...result.models.map(({ id, name }) => new Option(name, id)));
     option.value = modelChoices.get(id)?.id ?? '';
     if (option.selectedIndex < 0) option.value = '';
+    function updateEffort(selected = '') {
+      const modelId = option.value || defaultId;
+      const model = result.models.find(entry => entry.id === modelId);
+      const levels = model?.supportedReasoningEfforts ?? [];
+      const botEffort = (!option.value || option.value === botModel) && state.bot?.effort;
+      const inherited = levels.includes(botEffort) ? botEffort : modelId === result.current ? result.currentEffort : null;
+      const label = inherited && levels.includes(inherited) ? '沿用设置（' + effortLabel(inherited) + '）' : '跟随模型设置';
+      effort.replaceChildren(new Option(label, ''), ...orderedEfforts(levels).map(level => {
+        const text = effortLabel(level) + (level === model.defaultReasoningEffort ? '（模型默认）' : '');
+        return new Option(text, level);
+      }));
+      effort.value = levels.includes(selected) ? selected : '';
+      $('model-effort-label').hidden = effort.hidden = effort.disabled = !levels.length;
+      effortHint.textContent = !modelId && result.models.some(m => m.supportedReasoningEfforts?.length)
+        ? '选择具体模型后可设置推理等级。'
+        : selectedAntigravity() && model && !Array.isArray(model.supportedReasoningEfforts) && modelId !== result.current
+          ? '使用此模型后可查看它支持的推理等级。' : '';
+      effortHint.hidden = !effortHint.textContent;
+    }
+    option.onchange = () => updateEffort();
+    updateEffort(modelChoices.get(id)?.effort);
     option.disabled = apply.disabled = false;
   } catch (error) {
     if (current()) $('model-error').textContent = error.message;
@@ -1457,7 +1503,10 @@ $('model-form').addEventListener('submit', (event) => {
   if ($('model-apply').disabled || !state.selected) return;
   const option = $('model-option');
   const id = state.selected.id;
-  if (option.value) modelChoices.set(id, { id: option.value, name: option.selectedOptions[0].text });
+  const effort = $('model-effort').disabled ? '' : $('model-effort').value;
+  if (option.value || effort) modelChoices.set(id, {
+    id: option.value || undefined, name: option.value && option.selectedOptions[0].text, effort: effort || undefined,
+  });
   else modelChoices.delete(id);
   $('model-dialog').close();
   renderChat();
@@ -1604,13 +1653,18 @@ async function sendMessage() {
       }
     } else {
       const selectedModel = modelChoices.get(id);
-      const { run, modelApplied } = await api(threadPath(id, 'send'), { ...payload, model: selectedModel?.id });
-      if (modelApplied && modelChoices.get(id) === selectedModel) modelChoices.delete(id);
+      const { run, modelApplied, effortApplied } = await api(threadPath(id, 'send'), {
+        ...payload, model: selectedModel?.id, effort: selectedModel?.effort,
+      });
+      if (selectedModel && (!selectedModel.id || modelApplied) && (!selectedModel.effort || effortApplied) &&
+          modelChoices.get(id) === selectedModel) modelChoices.delete(id);
       if (selection === state.selection) {
-        if (modelApplied && selectedModel) {
+        if (modelApplied && selectedModel?.id) {
+          if (state.selected.model !== selectedModel.id) state.selected.effort = null;
           state.selected.model = selectedModel.id;
           if (selectedAntigravity()) state.currentModelName = selectedModel.name;
         }
+        if (effortApplied && selectedModel?.effort) state.selected.effort = selectedModel.effort;
         if (state.run?.key !== run.key) setThreadRun(run);
       }
     }
@@ -1632,6 +1686,7 @@ async function sendMessage() {
 }
 
 $('attach-image').addEventListener('click', () => { if (canAttachImage()) $('image-picker').click(); });
+$('insert-swarm').addEventListener('click', () => insertSwarmCommand($('message')));
 $('image-picker').addEventListener('change', (event) => {
   const files = [...event.target.files];
   event.target.value = '';

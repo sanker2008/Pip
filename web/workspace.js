@@ -11,6 +11,24 @@ export function icon(name) {
   return '<svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#' + name + '"/></svg>';
 }
 
+export function insertSwarmCommand(input) {
+  input.focus();
+  const draft = input.value;
+  if (/^\s*\/swarm\s/.test(draft)) return;
+  const bareCommand = draft.trimStart() === '/swarm';
+  const prefix = bareCommand ? ' ' : '/swarm ';
+  if (input.maxLength >= 0 && draft.length + prefix.length > input.maxLength) {
+    input.setCustomValidity('请缩短消息，为 /swarm 留出空间。');
+    input.reportValidity();
+    input.setCustomValidity('');
+    return;
+  }
+  const position = bareCommand ? draft.length : 0;
+  input.setRangeText(prefix, position, position, 'end');
+  input.setSelectionRange(input.value.length, input.value.length);
+  input.dispatchEvent(new Event('input', {bubbles:true}));
+}
+
 export function workspaceNav(active) {
   const rail = document.getElementById('workspace-nav');
   const link = ([id, href, glyph, title], cls = '') =>

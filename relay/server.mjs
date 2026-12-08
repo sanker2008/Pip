@@ -44,6 +44,7 @@ for (const [name, file, type] of [
   ...avatarPresets.map(({path}) => [path, 'web/' + path, 'image/png']),
   ['pip-settings.js', 'web/pip-settings.js', 'text/javascript'],
   ['app.js', 'web/app.js', 'text/javascript'],
+  ['reasoning-effort.js', 'web/reasoning-effort.js', 'text/javascript'],
   ['theme.js', 'web/theme.js', 'text/javascript'],
   ['message-markdown.mjs', 'web/message-markdown.mjs', 'text/javascript'],
   ['memory-protocol.mjs', 'web/memory-protocol.mjs', 'text/javascript'],

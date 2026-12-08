@@ -728,6 +728,8 @@ button.bot-step[data-done="true"]:not([aria-current="step"]) b { color: var(--pg
   border-radius: var(--pg-radius-pill); background: var(--pg-glass-rest); color: var(--pg-text); font-size: 13px;
 }
 .bot-model-input:focus { background: var(--pg-glass-card); }
+.bot-step-pane .bot-effort-field { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.bot-step-pane .bot-effort-field select { flex: 1; min-width: 0; }
 .bot-agy-note {
   height: 148px; display: grid; place-items: center; border-radius: 20px;
   border: 1px solid var(--pg-glass-rim-bot); border-top-color: var(--pg-glass-rim-top);

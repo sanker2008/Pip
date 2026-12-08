@@ -168,6 +168,7 @@ test('two machines sync bot identity, skills, avatars, and general memories with
     name: '金牌编剧',
     engine: 'codex',
     model: 'gpt-5.4',
+    effort: 'high',
     instructions: '负责撰写分集大纲与对白。',
     skills: ['storyboard', 'remote-only-skill'],
     avatar: 'avatars/monster-01.png',
@@ -260,6 +261,7 @@ test('two machines sync bot identity, skills, avatars, and general memories with
   const bWriter = bSnap.bots.find(bot => bot.id === writer.id);
   assert.equal(bWriter.name, '金牌编剧');
   assert.equal(bWriter.model, 'gpt-5.4');
+  assert.equal(bWriter.effort, 'high');
   assert.deepEqual(bWriter.skills, ['storyboard', 'remote-only-skill']);
   assert.equal(bWriter.avatarPreset, 'avatars/monster-01.png');
   assert.equal(bWriter.avatarBackground, '#1f6f54');
@@ -285,7 +287,7 @@ test('two machines sync bot identity, skills, avatars, and general memories with
   assert.equal(idle.lastVersion, 1);
 
   // B edits writer, deletes artist, edits general memory, and creates a new bot
-  await b.api('PATCH', '/bots/' + writer.id, { instructions: '新版大纲规范：每场不超过 800 字。', skills: ['storyboard', 'remote-only-skill'] });
+  await b.api('PATCH', '/bots/' + writer.id, { instructions: '新版大纲规范：每场不超过 800 字。', skills: ['storyboard', 'remote-only-skill'], effort: '' });
   b.memory.edit(writer.id, bMem.entries[0].id, { text: '对白简短有力，最多两句。' });
   await b.api('DELETE', '/bots/' + artist.id);
   const director = await b.api('POST', '/bots', { name: '导演', instructions: '统筹节奏。' });
@@ -300,6 +302,7 @@ test('two machines sync bot identity, skills, avatars, and general memories with
   assert.equal(aSnap.bots.length, 2);
   assert.equal(aSnap.bots.some(bot => bot.id === artist.id), false);
   assert.equal(aSnap.bots.find(bot => bot.id === writer.id).instructions, '新版大纲规范：每场不超过 800 字。');
+  assert.equal(aSnap.bots.find(bot => bot.id === writer.id).effort, '');
   assert.equal(aSnap.bots.find(bot => bot.id === director.id).name, '导演');
   assert.equal(aSnap.bindings.length, 1);
   assert.equal(aSnap.tasks.length, 1);

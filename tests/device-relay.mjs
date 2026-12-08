@@ -152,7 +152,7 @@ async function makeDevice(id) {
   assert.equal(monsterWorkbench.status,200);
   assert.match(monsterWorkbench.headers.get('content-type'),/^text\/javascript\b/);
   assert.equal(await monsterWorkbench.text(),await readFile(new URL('../web/monster-workbench.js',import.meta.url),'utf8'));
-  for (const name of ['bot-memory.js', 'memory-protocol.mjs']) {
+  for (const name of ['bot-memory.js', 'memory-protocol.mjs', 'reasoning-effort.js']) {
     const asset = await get(name);
     assert.equal(asset.status, 200);
     assert.match(asset.headers.get('content-type'), /^text\/javascript\b/);
@@ -254,7 +254,7 @@ try {
     assert.equal(monsterModule.status,200);
     assert.match(monsterModule.headers.get('content-type'),/^text\/javascript\b/);
     assert.equal(await monsterModule.text(),await readFile(new URL('../web/monster-workbench.js',import.meta.url),'utf8'));
-    for (const name of ['bot-memory.js', 'memory-protocol.mjs']) {
+    for (const name of ['bot-memory.js', 'memory-protocol.mjs', 'reasoning-effort.js']) {
       const asset = await fetch('http://' + lan + ':' + port + '/' + name);
       assert.equal(asset.status, 200);
       assert.match(asset.headers.get('content-type'), /^text\/javascript\b/);

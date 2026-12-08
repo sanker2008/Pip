@@ -124,6 +124,10 @@
             <form id="composer" class="composer">
               <input id="image-picker" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
               <div id="attachment-preview" class="attachment-preview" hidden></div>
+              <div id="swarm-tools" class="swarm-tools" hidden>
+                <button id="insert-swarm" type="button" class="secondary" aria-describedby="swarm-hint">多智能体协作</button>
+                <small id="swarm-hint">/swarm · 由 Antigravity 分工，可能消耗更多额度</small>
+              </div>
               <div class="composer-row">
                 <button id="attach-image" class="secondary icon-button" type="button" aria-label="添加图片" title="添加图片"><svg class="icon" aria-hidden="true"><use href="./icons.svg#photo-plus"/></svg></button>
                 <textarea id="message" aria-label="消息" placeholder="发送消息给 Codex" maxlength="16000" rows="2"></textarea>
@@ -172,11 +176,14 @@
     </div>
   </dialog>
   <dialog id="model-dialog" aria-labelledby="model-heading">
-    <form id="model-form">
+    <form id="model-form" aria-labelledby="model-heading">
       <h2 id="model-heading">切换模型</h2>
       <p id="model-current" class="status"></p>
-      <label for="model-option">下一轮使用</label>
+      <label for="model-option">下一轮使用的模型</label>
       <select id="model-option"></select>
+      <label for="model-effort" id="model-effort-label" hidden>推理等级</label>
+      <select id="model-effort" hidden disabled></select>
+      <p id="model-effort-hint" class="status" hidden></p>
       <p id="model-error" class="error" role="alert"></p>
       <div class="dialog-buttons">
         <button class="secondary" type="button" data-close>取消</button>

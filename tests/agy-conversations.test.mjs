@@ -20,13 +20,22 @@ class Agent extends EventEmitter {
   sessionId = 'upstream-id';
   pending;
   respondsToModel = true;
+  config = modelOptions;
+  model = 'default-model';
+  effort;
 
   async connect() { return this.capabilities; }
 
   async call(method, params) {
     this.calls.push({ method, params });
-    if (method === 'session/new') return { sessionId: this.sessionId, configOptions: modelOptions() };
-    if (method === 'session/set_config_option') return this.respondsToModel ? { configOptions: modelOptions(params.value) } : {};
+    if (method === 'session/new') return { sessionId: this.sessionId, configOptions: this.config(this.model) };
+    if (method === 'session/set_config_option') {
+      if (!this.respondsToModel) return {};
+      if (params.configId === 'model') { this.model = params.value; this.effort = undefined; }
+      else if (params.configId === 'thinking') this.effort = params.value;
+      else throw Error('Unexpected option ' + params.configId);
+      return { configOptions: this.config(this.model, this.effort) };
+    }
     if (method === 'session/resume' || method === 'session/load') return { configOptions: modelOptions() };
     if (method === 'session/prompt') {
       this.pending = Promise.withResolvers();
@@ -50,13 +59,194 @@ async function setup(t) {
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const extra = join(workspace, 'assets');
   await mkdir(extra);
-  const options = { workspace, file: join(workspace, 'agy.json'),
+  const options = { workspace, file: join(workspace, 'agy.json'), readModelVariants: async () => [],
     rootsForProject: async id => id === 'series' ? [workspace, extra] : [],
     imageStore: { preview: () => '/api/images/preview' } };
   const client = new Agent();
   const engine = new AgyConversations({ ...options, client });
   return { engine, client, options, extra };
 }
+
+const reportCommands = (client, ...names) => client.update({ sessionUpdate: 'available_commands_update',
+  availableCommands: names.map(name => ({ name, description: name })) });
+
+test('swarm uses the live ACP command, reports real tool activity, and cancels the parent turn', async t => {
+  const { engine, client, options } = await setup(t);
+  const call = client.call.bind(client);
+  client.call = (method, params) => {
+    if (method === 'session/new') reportCommands(client, 'swarm', 'teamwork');
+    return call(method, params);
+  };
+  const thread = await engine.create();
+  assert.deepEqual(thread.availableCommands, ['swarm', 'teamwork']);
+  assert.deepEqual((await engine.models(thread.id)).availableCommands, thread.availableCommands);
+  assert.deepEqual((await engine.read(thread.id)).thread.availableCommands, thread.availableCommands);
+  await assert.rejects(engine.send(thread.id, '/swarm '), { status: 400 });
+  const prompt = '/swarm 比较两份设计稿';
+  const { run } = await engine.send(thread.id, prompt, [{ src: 'reference', url: 'data:image/png;base64,YQ==' }], null,
+    { instructions: '核对配色', clientUserMessageId: 'swarm-job' });
+  assert.deepEqual(client.calls.at(-1).params.prompt, [
+    { type: 'text', text: prompt + '\n\nPip Bot 工作说明：\n核对配色' }, { type: 'image', mimeType: 'image/png', data: 'YQ==' },
+  ]);
+  assert.equal(run.messages[0].text, prompt);
+  assert.equal(run.progress, undefined);
+  const add = { sessionUpdate: 'tool_call', toolCallId: 'call-1', name: 'swarm', title: 'Run swarm',
+    rawInput: { action: 'add', name: 'worker-1' }, status: 'in_progress' };
+  client.update(add);
+  assert.equal(engine.run(thread.id).progress, '正在添加协作成员 worker-1');
+  assert.deepEqual(engine.run(thread.id).swarmWorkers, [{ name: 'worker-1', status: 'adding' }]);
+  client.update({ sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'completed' });
+  assert.equal(engine.run(thread.id).progress, '已添加协作成员 worker-1');
+  client.update(add);
+  const another = { ...add, toolCallId: 'call-2', rawInput: { action: 'add', name: 'worker-2' } };
+  client.update(another);
+  client.update({ sessionUpdate: 'tool_call_update', toolCallId: 'call-2', status: 'failed' });
+  assert.equal(engine.run(thread.id).progress, '添加协作成员 worker-2 失败');
+  client.update({ ...another, toolCallId: 'call-3' });
+  client.update({ sessionUpdate: 'tool_call_update', toolCallId: 'call-2', status: 'failed' });
+  assert.equal(engine.run(thread.id).swarmWorkers[1].status, 'adding');
+  client.update({ sessionUpdate: 'tool_call_update', toolCallId: 'call-3', status: 'completed' });
+  const workers = [{ name: 'worker-1', status: 'added' }, { name: 'worker-2', status: 'added' }];
+  client.update({ sessionUpdate: 'tool_call_update', toolCallId: 'board', name: 'read_board',
+    title: 'Run read_board', status: 'completed' });
+  assert.equal(engine.run(thread.id).progress, 'Run read_board · 已完成');
+  assert.deepEqual(engine.run(thread.id).swarmWorkers, workers);
+  client.update({ sessionUpdate: 'plan', entries: [{ status: 'in_progress', content: '核对配色' }] });
+  assert.equal(engine.run(thread.id).progress, '核对配色');
+  await engine.interrupt(thread.id, run.turnId);
+  assert.deepEqual(client.calls.at(-1), { method: 'session/cancel', params: { sessionId: client.sessionId } });
+  client.pending.resolve({ stopReason: 'cancelled' });
+  await nextEvent();
+  assert.equal(engine.run(thread.id).status, 'interrupted');
+  assert.equal(engine.run(thread.id).progress, undefined);
+  assert.deepEqual(engine.run(thread.id).swarmWorkers, workers);
+  assert.deepEqual((await engine.read(thread.id)).turns[0].messages.map(m => m.text), [prompt]);
+  const persisted = JSON.parse(await readFile(options.file));
+  assert.equal('availableCommands' in persisted.threads[0], false);
+  assert.deepEqual(persisted.threads[0].turns[0].swarmWorkers, workers);
+  const duplicate = await engine.send(thread.id, prompt, [], null, { clientUserMessageId: 'swarm-job' });
+  assert.equal(duplicate.run.turnId, run.turnId);
+  assert.equal(client.calls.filter(item => item.method === 'session/prompt').length, 1);
+});
+
+test('swarm discovery handles late updates, revocation and reconnects without blocking ordinary chat', async t => {
+  const { engine, client } = await setup(t);
+  const thread = await engine.create();
+  assert.equal(thread.availableCommands, null);
+  const catalog = engine.models(thread.id);
+  await nextEvent();
+  reportCommands(client, 'swarm');
+  assert.deepEqual((await catalog).availableCommands, ['swarm']);
+  reportCommands(client);
+  await assert.rejects(engine.send(thread.id, '/swarm work'), { code: 'swarm_unavailable' });
+  assert.equal(client.calls.filter(item => item.method === 'session/prompt').length, 0);
+  reportCommands(client, 'swarm');
+  client.emit('disconnect');
+  assert.equal((await engine.read(thread.id)).thread.availableCommands, null);
+  const send = engine.send(thread.id, '/swarm restored');
+  await nextEvent();
+  assert.equal(client.calls.at(-1).method, 'session/resume');
+  reportCommands(client, 'teamwork');
+  await assert.rejects(send, { code: 'swarm_unavailable' });
+  assert.deepEqual((await engine.read(thread.id)).thread.availableCommands, ['teamwork']);
+  client.emit('disconnect');
+  await engine.send(thread.id, '/swarming is plain text', [], null, { instructions: 'bot' });
+  assert.deepEqual(client.calls.at(-1).params.prompt.map(part => part.text), ['Pip Bot 工作说明：\nbot', '/swarming is plain text']);
+  client.pending.resolve({ stopReason: 'end_turn' });
+  await nextEvent();
+});
+
+test('ACP replay of an expanded swarm prompt retains the original Pip message and retry identity', async t => {
+  const { engine, client } = await setup(t);
+  client.sessionId = 'aaaaaaaa-1234-1234-1234-123456789abc';
+  const { id } = await engine.create();
+  reportCommands(client, 'swarm');
+  const prompt = '/swarm 按新要求调色';
+  const { run } = await engine.send(id, prompt, [], null, { instructions: '核对配色', clientUserMessageId: 'job' });
+  const sent = client.calls.at(-1).params.prompt[0];
+  client.update({ sessionUpdate: 'tool_call', toolCallId: 'one-call', name: 'swarm',
+    rawInput: { action: 'add', name: 'palette' }, status: 'completed' });
+  await engine.interrupt(id, run.turnId);
+  client.pending.resolve({ stopReason: 'cancelled' });
+  await nextEvent();
+  client.capabilities.sessionCapabilities.list = {};
+  client.call = async method => {
+    if (method === 'session/list') return { sessions: [{ sessionId: client.sessionId, updatedAt: Date.now() / 1000 + 10 }] };
+    assert.equal(method, 'session/load');
+    client.update({ sessionUpdate: 'user_message_chunk', content: sent });
+    client.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '已完成' } });
+  };
+  await engine.list();
+  const { turns: [turn] } = await engine.read(id);
+  assert.equal(turn.id, run.turnId);
+  assert.equal(turn.status, 'interrupted');
+  assert.equal(turn.messages[0].text, prompt);
+  assert.equal(turn.messages[0].clientId, 'job');
+  assert.deepEqual(turn.swarmWorkers, [{ name: 'palette', status: 'added' }]);
+});
+
+test('completed Swarm runs keep their own workers even when sessions reuse tool call IDs', async t => {
+  const { engine, client, options } = await setup(t);
+  const firstSession = client.sessionId;
+  const first = await engine.create();
+  reportCommands(client, 'swarm');
+  await engine.send(first.id, '/swarm first');
+  const finishFirst = client.pending.resolve;
+  const add = { sessionUpdate: 'tool_call', toolCallId: 'shared', name: 'swarm', status: 'in_progress' };
+  client.update({ ...add, rawInput: { action: 'add', name: 'amber' } });
+
+  client.sessionId = 'second-session';
+  const second = await engine.create();
+  reportCommands(client, 'swarm');
+  await engine.send(second.id, '/swarm second');
+  client.update({ ...add, rawInput: { action: 'add', name: 'cobalt' } });
+  const done = { sessionUpdate: 'tool_call_update', toolCallId: 'shared', status: 'completed' };
+  client.emit('update', { sessionId: firstSession, update: done });
+  assert.deepEqual(engine.run(first.id).swarmWorkers, [{ name: 'amber', status: 'added' }]);
+  assert.deepEqual(engine.run(second.id).swarmWorkers, [{ name: 'cobalt', status: 'adding' }]);
+  client.update(done);
+  finishFirst({ stopReason: 'end_turn' });
+  client.pending.resolve({ stopReason: 'end_turn' });
+  await nextEvent();
+
+  const restored = new AgyConversations({ ...options, client: new Agent() });
+  assert.equal(restored.run(first.id).status, 'completed');
+  assert.deepEqual(restored.run(first.id).swarmWorkers, [{ name: 'amber', status: 'added' }]);
+  assert.equal(restored.run(second.id).status, 'completed');
+  assert.deepEqual(restored.run(second.id).swarmWorkers, [{ name: 'cobalt', status: 'added' }]);
+});
+
+test('concurrent Antigravity sessions keep separate command lists and recheck after a model change', async t => {
+  const { engine, client } = await setup(t);
+  const call = client.call.bind(client);
+  const openings = [];
+  const started = Promise.withResolvers();
+  client.call = (method, params) => {
+    if (method === 'session/new') {
+      const opening = Promise.withResolvers();
+      openings.push(opening);
+      if (openings.length === 2) started.resolve();
+      return opening.promise;
+    }
+    if (method === 'session/set_config_option' && params.value === 'new-model') reportCommands(client);
+    return call(method, params);
+  };
+  const both = Promise.all([engine.create(), engine.create()]);
+  await started.promise;
+  client.sessionId = 'worker-session';
+  reportCommands(client, 'swarm');
+  client.sessionId = 'ordinary-session';
+  reportCommands(client);
+  openings[1].resolve({ sessionId: 'ordinary-session', configOptions: modelOptions() });
+  openings[0].resolve({ sessionId: 'worker-session', configOptions: modelOptions() });
+  const threads = await both;
+  const worker = threads.find(thread => thread.availableCommands.includes('swarm'));
+  assert.equal(threads.filter(thread => thread.availableCommands.length === 0).length, 1);
+  client.sessionId = 'worker-session';
+  await assert.rejects(engine.send(worker.id, '/swarm work', [], 'new-model'), { code: 'swarm_unavailable' });
+  assert.equal((await engine.read(worker.id)).thread.model, 'default-model');
+  assert.equal(client.calls.filter(item => item.method === 'session/prompt').length, 0);
+});
 
 test('Pip starts a multi-root ACP session, confirms a model, streams chunks, and persists the exact turn', async t => {
   const { engine, client, options, extra } = await setup(t);
@@ -141,6 +331,7 @@ test('Pip refuses unsupported ACP capabilities and reports unsuccessful model an
   assert.equal(thread.supportsImages, false);
   await assert.rejects(engine.send(thread.id, '输入', [{ url: 'data:image/png;base64,YQ==' }]), { status: 400 });
   await assert.rejects(engine.send(thread.id, '输入', [], 'unknown-model'), { status: 400 });
+  await assert.rejects(engine.send(thread.id, '输入', [], undefined, { effort: 'high' }), { status: 400 });
   await assert.rejects(engine.send(thread.id, '输入', [], undefined, { skills: ['codex-skill'] }), { status: 400 });
   client.respondsToModel = false;
   await assert.rejects(engine.send(thread.id, '输入', [], 'new-model'), { status: 502 });
@@ -154,6 +345,52 @@ test('Pip refuses unsupported ACP capabilities and reports unsuccessful model an
   await nextEvent();
   assert.equal(restored.run(thread.id).status, 'failed');
   assert.match(restored.run(thread.id).error, /输出上限/);
+});
+
+test('Antigravity confirms model-specific thinking levels before submitting a prompt', async t => {
+  const { client, options } = await setup(t);
+  client.config = (model, effort) => {
+    const choices = model === 'default-model' ? ['medium', 'high'] : ['low', 'medium'];
+    return [...modelOptions(model), { id: 'thinking', category: 'thought_level', type: 'select',
+      currentValue: effort ?? 'medium', options: choices.map(value => ({ value, name: value })) }];
+  };
+  let catalogs = 0;
+  const engine = new AgyConversations({ ...options, client, readModelVariants: async () => {
+    catalogs++;
+    return [{ id: 'new-model-low', label: '新模型 (Low)' }, { id: 'new-model-medium', label: '新模型 (Medium)' },
+      { id: 'new-model-high', label: '其他模型 (High)' }, { id: 'new-model-xhigh', label: '新模型 (Low)' }];
+  } });
+  const { id } = await engine.create();
+  const [catalog] = await Promise.all([engine.models(id), engine.models(id)]);
+  assert.equal(catalogs, 1);
+  assert.equal(catalog.currentEffort, 'medium');
+  assert.deepEqual(catalog.models.map(model => model.supportedReasoningEfforts), [['medium', 'high'], ['low', 'medium']]);
+  assert.equal((await engine.read(id)).thread.effort, 'medium');
+  await assert.rejects(engine.send(id, 'unsupported', [], 'new-model', { effort: 'high' }), { status: 400 });
+  assert.equal((await engine.models(id)).current, 'default-model');
+  assert.equal(client.calls.some(call => call.method === 'session/prompt'), false);
+  const { effortApplied } = await engine.send(id, 'run', [], 'new-model', { effort: 'low' });
+  assert.equal(effortApplied, true);
+  assert.deepEqual(client.calls.slice(-3).map(({ method, params }) => [method, params.configId, params.value]), [
+    ['session/set_config_option', 'model', 'new-model'], ['session/set_config_option', 'thinking', 'low'],
+    ['session/prompt', undefined, undefined],
+  ]);
+  assert.equal((await engine.read(id)).thread.effort, 'low');
+  client.pending.resolve({ stopReason: 'end_turn' });
+  await nextEvent();
+  client.respondsToModel = false;
+  await assert.rejects(engine.send(id, 'unconfirmed', [], undefined, { effort: 'medium' }), { status: 502 });
+  assert.equal(client.calls.filter(call => call.method === 'session/prompt').length, 1);
+});
+
+test('an Antigravity CLI without a model variant catalog only exposes levels it has reported', async t => {
+  const { client, options } = await setup(t);
+  const engine = new AgyConversations({ ...options, client, readModelVariants: async () => { throw Error('unsupported'); } });
+  const { id } = await engine.create();
+  const catalog = await engine.models(id);
+  assert.equal(catalog.currentEffort, null);
+  assert.deepEqual(catalog.models[0].supportedReasoningEfforts, []);
+  assert.equal(catalog.models[1].supportedReasoningEfforts, undefined);
 });
 
 test('permission requests expose only one-time choices, validate replies, and clear on stop', async t => {

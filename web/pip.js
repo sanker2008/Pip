@@ -1,6 +1,6 @@
 import { createForms } from './pip-forms.js';
 import { createSettings } from './pip-settings.js';
-import { icon, setWorkspacePage, workspaceNav } from './workspace.js';
+import { icon, insertSwarmCommand, setWorkspacePage, workspaceNav } from './workspace.js';
 import { avatarPath, botActivity, createMonsterWorkbench, restPeriod, workbenchSummary } from './monster-workbench.js';
 import { applyAvatarBackgrounds, avatarBackground, avatarPresets } from './avatar-presets.js';
 import { createMemoryPanel } from './bot-memory.js';
@@ -73,6 +73,7 @@ function gate(needPair, message = '') {
   state.paired = false;
   refreshRequest?.abort();
   refreshRequest = undefined;
+  updateRoomCommands();
   snapshot = '';
   catalogJobs.clear();
   document.querySelectorAll('dialog[open]').forEach(el => el.close());
@@ -192,9 +193,17 @@ function newRoom(group, botId) {
 
 const roomDrafts = new Map();
 const roomAttachments = new Map();
+const coordinationRecipient = 'coordinate-group';
+const roomStageLabels = {
+  planning: '任务分工', work: '执行任务', review: '核对结果',
+  question: '定向追问', summary: '群内汇总', swarm: 'Antigravity Swarm',
+};
+const swarmWorkerLabels = { adding: '正在加入', added: '已加入', failed: '加入失败' };
 const roomImageLimit = 3 * 1024 * 1024;
 const roomImageMax = 3;
 let composingRoom;
+let roomCommandKey;
+let roomCommandRequest;
 const currentRoomImages = (id = composingRoom) => {
   if (!id) return [];
   if (!roomAttachments.has(id)) roomAttachments.set(id, []);
@@ -236,21 +245,62 @@ async function addRoomFiles(files) {
   }
   renderRoomAttachments();
 }
+function updateRoomCommands(room) {
+  const botId = room?.botIds.length === 1 ? room.botIds[0] : $('room-recipient').value;
+  const eligible = botId !== coordinationRecipient && room?.botIds.includes(botId) &&
+    engineOf(byId('bots',botId)) === 'antigravity';
+  const key = eligible ? room.id + '/' + botId : null;
+  if (key === roomCommandKey) return;
+  roomCommandKey = key;
+  roomCommandRequest?.abort();
+  roomCommandRequest = null;
+  const tools = $('room-swarm-tools');
+  tools.hidden = true;
+  if (!key) return;
+  const request = new AbortController();
+  roomCommandRequest = request;
+  async function probe(retry) {
+    if (request.signal.aborted) return;
+    try {
+      const {availableCommands} = await api(idPath('rooms',room.id) + '/commands','POST',{botId},request.signal);
+      if (request.signal.aborted) return;
+      if (Array.isArray(availableCommands)) {
+        tools.hidden = !availableCommands.includes('swarm');
+        return;
+      }
+    } catch {
+      if (request.signal.aborted) return;
+    }
+    if (retry) setTimeout(() => probe(false), 2000);
+  }
+  void probe(true);
+}
+
 function drawRoom(id) {
   const room = state.data.rooms?.find(item => item.id === id);
   $('room-compose').hidden = !room;
   $('room-title').textContent = room?.title || '找不到这段对话';
   $('room-members').textContent = room?.botIds.map(botName).join('、') || '';
   const memberIds = room?.botIds.filter(id => byId('bots',id)) || [];
-  if (composingRoom !== id) {
+  const roomChanged = composingRoom !== id;
+  if (roomChanged) {
     if (composingRoom) roomDrafts.set(composingRoom, $('room-text').value);
     $('room-text').value = roomDrafts.get(id) || '';
     composingRoom = id;
   }
   renderRoomAttachments();
-  $('room-to').hidden = memberIds.length < 2;
-  update('room-recipient','<option value="">全体成员</option>' + memberIds.map(id =>
+  const canCoordinate = memberIds.length > 1;
+  $('room-to').hidden = !canCoordinate;
+  const recipient = $('room-recipient');
+  const previousRecipient = roomChanged ? '' : recipient.value;
+  const coordinationOption = canCoordinate ? '<option value="' + coordinationRecipient + '">协作分工 · ' +
+    html(botName(memberIds[0])) + '协调</option>' : '';
+  update('room-recipient','<option value="">全体成员</option>' + coordinationOption + memberIds.map(id =>
     '<option value="' + html(id) + '">' + html(botName(id)) + '</option>').join(''));
+  const keepRecipient = memberIds.includes(previousRecipient) || (canCoordinate && previousRecipient === coordinationRecipient);
+  const nextRecipient = keepRecipient ? previousRecipient : '';
+  if (recipient.value !== nextRecipient) recipient.value = nextRecipient;
+  updateRoomCommands(room);
   const replies = state.data.runs.filter(run => run.roomId === id).toReversed();
   const safeImageSrc = src => typeof src === 'string' && /^\/api\/images\/[a-f0-9]{64}\.(jpeg|png|webp|gif)$/.test(src) ? src : '';
   update('room-history',(room?.messages || []).map(message => {
@@ -259,14 +309,28 @@ function drawRoom(id) {
       '<a href=".' + html(src) + '" target="_blank" rel="noopener"><img src=".' + html(src) + '?thumbnail=1" alt="已发送的图片" loading="lazy"></a>'
     ).join('') + '</div>' : '';
     const textMarkup = message.text ? '<pre class="result">' + html(message.text) + '</pre>' : '';
-    return '<article class="sheet pg-bubble-user"><strong class="pg-speaker">你</strong><small> · ' + html(dateTime(message.createdAt)) + '</small>' + mediaMarkup + textMarkup + '</article>' +
-      replies.filter(run => run.messageId === message.id).map(run =>
-        '<article class="sheet pg-bubble-bot"><strong class="pg-speaker">' + html(run.speaker) + (run.review ? ' · 群内汇总' : '') + '</strong> <a href="#runs/' +
-        encodeURIComponent(run.id) + '">' + html(run.waitingForPermission ? '等待授权' : statuses[run.status]) + '</a><pre class="result">' +
-        html(run.result || run.error || run.progress || '') + '</pre></article>').join('');
+    const coordinator = message.coordinatorId ? ' · ' + html(botName(message.coordinatorId)) + '协调' : '';
+    return '<article class="sheet pg-bubble-user"><strong class="pg-speaker">你</strong><small> · ' +
+      html(dateTime(message.createdAt)) + coordinator + '</small>' + mediaMarkup + textMarkup + '</article>' +
+      replies.filter(run => run.messageId === message.id).map(run => {
+        const stage = roomStageLabels[run.roomStage] || (run.review ? '群内汇总' : '');
+        const assignmentLabel = run.roomStage === 'work' ? '分配任务' : run.roomStage === 'question' ? '追问内容' : '';
+        const assignment = assignmentLabel && run.prompt
+          ? '<small>' + assignmentLabel + '</small><pre class="result">' + html(run.prompt) + '</pre>' : '';
+        const workers = (run.swarmWorkers || []).map(worker =>
+          '<li>' + html(worker.name) + ' <small>' + html(swarmWorkerLabels[worker.status]) + '</small></li>').join('');
+        const workerList = workers ? '<ul aria-label="Swarm 协作成员">' + workers + '</ul>' : '';
+        const reply = run.result || run.error || run.progress;
+        return '<article class="sheet pg-bubble-bot"><strong class="pg-speaker">' + html(run.speaker) +
+          (stage ? ' · ' + html(stage) : '') + '</strong> <a href="#runs/' + encodeURIComponent(run.id) + '">' +
+          html(run.waitingForPermission ? '等待授权' : statuses[run.status]) + '</a>' + assignment + workerList +
+          (reply ? '<pre class="result">' + html(reply) + '</pre>' : '') + '</article>';
+      }).join('');
   }).join(''));
 }
 const pendingMessages = new Map();
+$('room-recipient').addEventListener('change', () => updateRoomCommands(state.data.rooms?.find(room => room.id === composingRoom)));
+$('room-insert-swarm').addEventListener('click', () => insertSwarmCommand($('room-text')));
 $('room-attach').onclick = () => $('room-image-picker').click();
 $('room-image-picker').addEventListener('change', event => {
   const files = [...(event.currentTarget.files || [])];
@@ -302,11 +366,17 @@ $('room-compose').onsubmit = async event => {
   const text = input.value.trim();
   const images = currentRoomImages(id).map(item => item.url);
   if ((!text && !images.length) || !id) return;
-  const botId = $('room-recipient').value;
-  const signature = JSON.stringify([text, botId, images.length, images[0]?.slice(0, 64) || '']);
+  const recipient = $('room-recipient').value;
+  const coordination = recipient === coordinationRecipient;
+  if (coordination && /^\/swarm(?:\s|$)/.test(text)) return toast('请在收件人中选择一位 Antigravity 伙伴执行 /swarm。');
+  const signature = JSON.stringify([text, recipient]);
   const previous = pendingMessages.get(id);
-  const message = previous?.signature === signature ? previous.payload :
-    { text, botId, images, clientId: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-') };
+  const retry = previous?.signature === signature && previous.payload.images.length === images.length &&
+    images.every((url, index) => previous.payload.images[index] === url);
+  const message = retry ? previous.payload : {
+    text, ...(coordination ? { coordination: true } : { botId: recipient }), images,
+    clientId: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
+  };
   pendingMessages.set(id, { signature, payload: message });
   const button = event.submitter;
   button.disabled = true;
@@ -413,6 +483,7 @@ function draw(navigate=false) {
   }
   document.title = pageNames[page] + ' · Pip';
   if (page === 'room') { forms.clearDetail(); drawRoom(id); return; }
+  updateRoomCommands();
   if (page === 'settings') {
     forms.clearDetail();
     if (navigate) $('settings').querySelector('h1')?.focus();

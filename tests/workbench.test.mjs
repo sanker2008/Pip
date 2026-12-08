@@ -94,6 +94,178 @@ test('rooms isolate Bot threads, share peer replies, and queue follow-ups once a
   assert.equal(restored.snapshot().rooms[0].messages.length,2);
 });
 
+test('room swarm discovery and dispatch use the same targeted Antigravity thread', async t => {
+  const { options, bot } = await setup(t);
+  const agy = new Threads();
+  const workbenchOptions = { ...options, antigravity: agy };
+  const work = new Workbench(workbenchOptions);
+  const api = (path, data) => work.request('POST', '/api/workbench' + path, data);
+  const coordinator = await api('/bots', { name: '协调员', engine: 'antigravity', instructions: '遵循组内分工。' });
+  const room = await api('/rooms', { title: '协作', botIds: [bot.id, coordinator.id] });
+  const path = '/rooms/' + room.id;
+  const probed = [];
+  agy.models = async id => { probed.push(id); return { availableCommands: ['swarm'] }; };
+  assert.deepEqual(await api(path + '/commands', { botId: bot.id }), { availableCommands: [] });
+  await assert.rejects(api(path + '/commands', { botId: 'outside' }), { status: 400 });
+  await Promise.all([1, 2].map(() => api(path + '/commands', { botId: coordinator.id })));
+  assert.equal(agy.threads.size, 1);
+  assert.deepEqual(probed, [...agy.threads.keys(), ...agy.threads.keys()]);
+  const message = { clientId: 'swarm1', text: '/swarm 检查两段脚本' };
+  await assert.rejects(api(path + '/messages', message), { status: 400 });
+  await assert.rejects(api(path + '/messages', { ...message, text: '/swarm', botId: coordinator.id }), { status: 400 });
+  await api(path + '/messages', { ...message, botId: coordinator.id });
+  await work.tick();
+  assert.equal(agy.sends.length, 1);
+  const [send] = agy.sends;
+  assert.equal(send.id, probed[0]);
+  assert.ok(send.prompt.startsWith(message.text + '\n'));
+  assert.match(send.prompt, /群聊成员：编剧、协调员/);
+  assert.equal(send.options.instructions, coordinator.instructions);
+  send.turn.progress = '正在创建工作成员';
+  send.turn.swarmWorkers = [{ name: 'script-review', status: 'added' }, { name: 'timing-review', status: 'adding' }];
+  assert.equal(work.snapshot().runs[0].progress, send.turn.progress);
+  assert.deepEqual(work.snapshot().runs[0].swarmWorkers, send.turn.swarmWorkers);
+  await api('/runs/' + work.snapshot().runs[0].id + '/stop');
+  assert.deepEqual(agy.stopped, [send.turn.id]);
+  await work.tick();
+  const [savedRun] = new Workbench(workbenchOptions).snapshot().runs;
+  assert.equal(savedRun.status, 'interrupted');
+  assert.deepEqual(savedRun.swarmWorkers, send.turn.swarmWorkers);
+});
+
+test('coordinated rooms assign work across engines, ask once, and finish before the next message after restart', async t => {
+  const { options, bot: coordinator, threads } = await setup(t);
+  const agy = new Threads();
+  const workbenchOptions = { ...options, antigravity: agy };
+  let work = new Workbench(workbenchOptions);
+  const post = (path, data) => work.request('POST', '/api/workbench' + path, data);
+  const artist = await post('/bots', { name: '美术', engine: 'antigravity' });
+  const editor = await post('/bots', { name: '剪辑' });
+  const room = await post('/rooms', { title: '制作组', botIds: [coordinator.id, artist.id, editor.id] });
+  const path = '/rooms/' + room.id + '/messages';
+  const goal = { clientId: 'goal', text: '准备新品开场片', coordination: true };
+  const posted = await post(path, goal);
+  assert.equal(posted.coordinatorId, coordinator.id);
+  const follow = { clientId: 'follow', text: '给我两条配色建议', botId: artist.id };
+  await post(path, follow);
+
+  const runs = stage => work.snapshot().runs.filter(run => run.messageId === goal.clientId && run.roomStage === stage);
+  const complete = (send, text) => Object.assign(send.turn, {
+    status: 'completed', messages: [{ role: 'assistant', phase: 'final_answer', text }],
+  });
+  const tickUntilSends = async (codex, antigravity) => {
+    for (let i = 0; i < 8 && (threads.sends.length < codex || agy.sends.length < antigravity); i++) await work.tick();
+    assert.deepEqual([threads.sends.length, agy.sends.length], [codex, antigravity]);
+  };
+
+  await tickUntilSends(1, 0);
+  const [planning] = runs('planning');
+  assert.equal(planning.botId, coordinator.id);
+  assert.equal(planning.status, 'running');
+  assert.match(threads.sends[0].prompt, /准备新品开场片/);
+  complete(threads.sends[0], JSON.stringify({ assignments: [
+    { botId: artist.id, task: '选择开场主色' },
+    { botId: editor.id, task: '设计三秒卡点' },
+  ] }));
+
+  await tickUntilSends(2, 1);
+  assert.deepEqual(runs('work').map(run => [run.botId, run.engine, run.status]).sort(), [
+    [artist.id, 'antigravity', 'running'], [editor.id, 'codex', 'running'],
+  ].sort());
+  assert.match(agy.sends[0].prompt, /选择开场主色/);
+  assert.match(threads.sends[1].prompt, /设计三秒卡点/);
+  agy.sends[0].turn.progress = '正在比对色板';
+  assert.equal(runs('work').find(run => run.botId === artist.id).progress, '正在比对色板');
+  complete(agy.sends[0], '美术建议选冷蓝主色');
+  await work.tick();
+  assert.equal(runs('work').find(run => run.botId === artist.id).result, '美术建议选冷蓝主色');
+  assert.deepEqual([threads.sends.length, agy.sends.length], [2, 1]);
+  complete(threads.sends[1], '剪辑建议三秒内用暖色闪切');
+
+  await tickUntilSends(3, 1);
+  assert.equal(runs('review')[0].botId, coordinator.id);
+  assert.match(threads.sends[2].prompt, /美术建议选冷蓝主色/);
+  assert.match(threads.sends[2].prompt, /剪辑建议三秒内用暖色闪切/);
+  complete(threads.sends[2], JSON.stringify({ questions: [
+    { botId: artist.id, task: '暖色闪切能否保留冷蓝主色？' },
+  ] }));
+
+  await tickUntilSends(3, 2);
+  assert.deepEqual(runs('question').map(run => run.botId), [artist.id]);
+  assert.match(agy.sends[1].prompt, /暖色闪切能否保留冷蓝主色/);
+  work.close();
+  work = new Workbench(workbenchOptions);
+  assert.equal((await post(path, goal)).id, goal.clientId);
+  await Promise.all([work.tick(), work.tick()]);
+  assert.deepEqual([threads.sends.length, agy.sends.length], [3, 2]);
+  complete(agy.sends[1], '保留冷蓝，暖色只用作一帧点缀');
+
+  await tickUntilSends(4, 2);
+  assert.equal(runs('summary')[0].botId, coordinator.id);
+  assert.match(threads.sends[3].prompt, /保留冷蓝，暖色只用作一帧点缀/);
+  complete(threads.sends[3], '最终方案：冷蓝主色配一帧暖色卡点。');
+  await tickUntilSends(4, 3);
+  assert.deepEqual(runs('summary').map(run => run.result), ['最终方案：冷蓝主色配一帧暖色卡点。']);
+  assert.match(agy.sends[2].prompt, /给我两条配色建议/);
+  assert.match(agy.sends[2].prompt, /最终方案：冷蓝主色配一帧暖色卡点。/);
+  assert.deepEqual(work.snapshot().rooms[0].messages.map(message => message.id), [goal.clientId, follow.clientId]);
+  assert.equal(runs('planning').length, 1);
+  assert.equal(runs('question').length, 1);
+});
+
+test('coordinated rooms reject malformed plans and plans containing a Bot outside the room without dispatching work', async t => {
+  const { api, bot, work, threads } = await setup(t);
+  const member = await api('POST', '/bots', { name: '美术' });
+  const outsider = await api('POST', '/bots', { name: '其他项目同事' });
+  const room = await api('POST', '/rooms', { title: '制作组', botIds: [bot.id, member.id] });
+  const path = '/rooms/' + room.id + '/messages';
+  const plans = [
+    '这段回复没有任务清单',
+    JSON.stringify({ assignments: [
+      { botId: member.id, task: '合法成员的任务' },
+      { botId: outsider.id, task: '群外成员的任务' },
+    ] }),
+  ];
+  for (const [index, text] of plans.entries()) {
+    const clientId = 'bad-plan-' + index;
+    await api('POST', path, { text: '拆分开场制作', clientId, coordination: true });
+    await work.tick();
+    assert.equal(threads.sends.length, index + 1);
+    Object.assign(threads.sends[index].turn, {
+      status: 'completed', messages: [{ role: 'assistant', phase: 'final_answer', text }],
+    });
+    for (let i = 0; i < 3; i++) await work.tick();
+    const runs = work.snapshot().runs.filter(run => run.messageId === clientId);
+    assert.deepEqual(runs.map(run => [run.roomStage, run.status]), [['planning', 'failed']]);
+    assert.ok(runs[0].error);
+    assert.equal(threads.sends.length, index + 1);
+  }
+});
+
+test('a coordinator can publish the review as the final report without asking a question', async t => {
+  const { api, bot, work, threads } = await setup(t);
+  const member = await api('POST', '/bots', { name: '美术' });
+  const room = await api('POST', '/rooms', { title: '制作组', botIds: [bot.id, member.id] });
+  await api('POST', '/rooms/' + room.id + '/messages', {
+    text: '确定开场主色', clientId: 'direct-review', coordination: true,
+  });
+  const responses = [
+    JSON.stringify({ assignments: [{ botId: member.id, task: '从色板选主色' }] }),
+    '建议冷蓝。',
+    '制作组确定使用冷蓝。',
+  ];
+  for (const [index, text] of responses.entries()) {
+    for (let i = 0; i < 4 && threads.sends.length <= index; i++) await work.tick();
+    assert.equal(threads.sends.length, index + 1);
+    Object.assign(threads.sends[index].turn, { status: 'completed', messages: [{ role: 'assistant', text }] });
+  }
+  for (let i = 0; i < 3; i++) await work.tick();
+  const runs = work.snapshot().runs.filter(run => run.messageId === 'direct-review');
+  assert.deepEqual(runs.map(run => run.roomStage).sort(), ['planning', 'review', 'work']);
+  assert.equal(runs.find(run => run.roomStage === 'review').result, '制作组确定使用冷蓝。');
+  assert.equal(threads.sends.length, 3);
+});
+
 test('room messages accept image attachments, store lightweight references, and forward images to Bot runs', async t => {
   const { api, bot, work, threads } = await setup(t);
   const room = await api('POST', '/rooms', { title: '看图讨论', botIds: [bot.id] });
@@ -207,6 +379,7 @@ test('Antigravity work resolves its own project, exposes permission waiting and 
   const bot = await api('POST', '/bots', { name: '编剧', engine: 'antigravity', instructions: '输出中文。' });
   await assert.rejects(api('PATCH', '/bots/' + bot.id, { engine: 'codex' }), { status: 409 });
   await assert.rejects(api('POST', '/bots', { name: '编剧', engine: 'antigravity', skills: ['codex'] }), { status: 400 });
+  await assert.rejects(api('POST', '/bots', { name: '编剧', engine: 'antigravity', effort: 'high' }), { status: 400 });
   await assert.rejects(api('POST', '/bindings', { botId: bot.id, projectId: 'series' }), { status: 404 });
   await assert.rejects(api('POST', '/bindings', { botId: bot.id, projectId: project.id, cwd: join(options.workspace, 'elsewhere') }),
     { status: 400 });
@@ -241,6 +414,7 @@ test('role, model and skills follow the Bot, each project root has a stable chat
   assert.equal(first.threadId, again.threadId);
   const other = await api('POST', '/bindings', { ...project, cwd: '/assets' });
   assert.notEqual(first.threadId, other.threadId);
+  await api('PATCH', '/bots/' + bot.id, { effort: 'high' });
   await api('PATCH', '/bots/' + bot.id, { instructions: '用分镜写作。' });
   assert.equal(work.botForThread(first.threadId).instructions, '用分镜写作。');
   const assigned = await task(undefined, project);
@@ -249,6 +423,9 @@ test('role, model and skills follow the Bot, each project root has a stable chat
   const call = threads.sends[0];
   assert.equal(call.id, first.threadId);
   assert.equal(call.model, bot.model);
+  assert.equal(call.options.model, bot.model);
+  assert.equal(call.options.defaultEffort, 'high');
+  assert.equal(call.options.effort, undefined);
   assert.deepEqual(call.options.skills, bot.skills);
   assert.equal(call.options.instructions, '用分镜写作。');
   Object.assign(call.turn, { status: 'completed', messages: [
@@ -264,7 +441,23 @@ test('role, model and skills follow the Bot, each project root has a stable chat
   assert.equal(completed.turnId, call.turn.id);
   assert.equal(completed.status, 'completed');
   work.close();
-  assert.equal(new Workbench(options).snapshot().runs[0].result, completed.result);
+  const restored = new Workbench(options);
+  assert.equal(restored.snapshot().runs[0].result, completed.result);
+  assert.equal(restored.botForThread(first.threadId).effort, 'high');
+  const changed = await restored.request('PATCH', '/api/workbench/bots/' + bot.id, { model: 'another-model' });
+  assert.equal(changed.effort, '');
+});
+
+test('sync from a client without effort preserves it only while the model matches', async t => {
+  const { work, api, bot } = await setup(t);
+  await api('PATCH', '/bots/' + bot.id, { effort: 'high' });
+  const [legacy] = work.exportSyncBots().bots;
+  delete legacy.effort;
+  const apply = updates => work.applySyncedBots([{ ...legacy, ...updates }], [], async () => ({}));
+  await apply({ revision: 3, name: 'renamed' });
+  assert.equal(work.snapshot().bots[0].effort, 'high');
+  await apply({ revision: 4, model: 'different-model' });
+  assert.equal(work.snapshot().bots[0].effort, '');
 });
 
 test('changing a schedule to immediate returns the exact new run without persisting a run pointer on the task', async t => {

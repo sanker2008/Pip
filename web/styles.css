@@ -241,7 +241,9 @@ input[type="checkbox"] {
   color: var(--accent); font-size: 12px; font-weight: 650; text-decoration: none;
 }
 .context-link:hover { text-decoration: underline; }
-.chat-model { max-width: 118px; min-height: 40px; padding-inline: 9px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; flex: none; }
+.chat-model { display: inline-flex; align-items: center; gap: 5px; max-width: 150px; min-height: 40px; padding-inline: 9px; font-size: 12px; flex: none; }
+.chat-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-effort { flex: none; color: var(--muted); }
 .back { display: none; }
 .transcript { flex: 1; overflow-y: auto; padding: 20px clamp(13px, 4vw, 42px); }
 .older { display: block; margin: 0 auto 19px; }
@@ -374,7 +376,7 @@ dialog h2 { font-size: 21px; margin-bottom: 3px; }
   .thread-chevron { display: block; position: absolute; inset-inline-end: 7px; top: 50%; width: 14px; height: 14px; color: var(--muted); transform: translateY(-50%); }
   .back { display: inline-flex; min-height: 44px; padding: 0; }
   .chat-head { min-height: 62px; gap: 5px; padding: max(6px, env(safe-area-inset-top)) 8px 6px 4px; }
-  .chat-model { min-width: 42px; max-width: 80px; }
+  .chat-model { min-width: 42px; max-width: 100px; }
   .chat-context { padding-inline: 13px; }
   .context-link { min-height: 44px; }
   .transcript { padding: 17px 13px; }

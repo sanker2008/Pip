@@ -63,3 +63,82 @@ test('the first Codex turn remains readable while the live session materializes 
   readError = '';
   assert.equal((await conversations.read(thread.id)).turns[0].id, turn.id);
 });
+
+function reasoningSession({ status = 'idle' } = {}) {
+  const cwd = process.cwd();
+  const thread = { id: 'reasoning-thread', cwd, modelProvider: 'test', status: { type: status } };
+  const started = { thread, model: 'standard', reasoningEffort: 'low' };
+  const calls = [];
+  const client = new EventEmitter();
+  client.call = async (method, params) => {
+    calls.push({ method, params });
+    if (method === 'thread/start' || method === 'thread/resume') return started;
+    if (method === 'thread/read') return { thread: { ...thread, model: 'standard', reasoningEffort: 'low' } };
+    if (method === 'skills/list') return { data: [] };
+    if (method === 'model/list') return { data: [
+      { model: 'standard', displayName: 'Standard', isDefault: true, defaultReasoningEffort: 'low',
+        supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'ultra' }] },
+      { model: 'legacy' },
+      { model: 'hidden', hidden: true },
+    ] };
+    if (method === 'thread/turns/list') return { data: status === 'active' ?
+      [{ id: 'live-turn', status: 'inProgress', items: [] }] : [] };
+    if (method === 'turn/start') return { turn: { id: 'new-turn' } };
+    if (method === 'turn/steer') return {};
+    throw Error(method);
+  };
+  return { engine: new Conversations(client, cwd, null), calls, id: thread.id };
+}
+
+test('Codex exposes advertised effort choices and tracks applied settings for new and existing threads', async () => {
+  for (const draft of [false, true]) {
+    const { engine, calls, id } = reasoningSession();
+    if (draft) await engine.create(process.cwd());
+    const catalog = await engine.models(id);
+    assert.equal(catalog.current, 'standard');
+    assert.equal(catalog.currentEffort, 'low');
+    assert.deepEqual(catalog.models, [
+      { id: 'standard', name: 'Standard', isDefault: true, defaultReasoningEffort: 'low',
+        supportedReasoningEfforts: ['low', 'ultra'] },
+      { id: 'legacy', name: 'legacy', isDefault: false, defaultReasoningEffort: null, supportedReasoningEfforts: [] },
+    ]);
+    assert.deepEqual((await engine.catalog()).models, catalog.models);
+    assert.equal((await engine.read(id)).thread.effort, 'low');
+    const result = await engine.send(id, 'Think it through.', [], undefined, { effort: 'ultra' });
+    const sent = calls.find(call => call.method === 'turn/start').params;
+    assert.equal(sent.effort, 'ultra');
+    assert.equal('model' in sent, false);
+    assert.equal(result.effortApplied, true);
+    assert.equal(result.modelApplied, false);
+    if (draft) assert.equal((await engine.models(id)).currentEffort, 'ultra');
+    await assert.rejects(engine.send(id, 'Change the running turn', [], undefined, { effort: 'low' }), { status: 409 });
+    assert.equal(calls.some(call => call.method === 'turn/steer'), false);
+  }
+});
+
+test('Codex validates explicit effort against the effective model and omits incompatible Bot defaults', async () => {
+  for (const [model, options, expected] of [
+    [undefined, { model: 'standard', defaultEffort: 'ultra' }, 'ultra'],
+    ['standard', { model: 'standard', defaultEffort: 'ultra', effort: 'low' }, 'low'],
+    ['legacy', { model: 'standard', defaultEffort: 'ultra' }, undefined],
+    [undefined, { defaultEffort: 'removed-effort' }, undefined],
+    [undefined, {}, undefined],
+  ]) {
+    const { engine, id, calls } = reasoningSession();
+    await engine.send(id, 'Hello', [], model, options);
+    const sent = calls.find(call => call.method === 'turn/start').params;
+    assert.equal(sent.effort, expected);
+    assert.equal('effort' in sent, expected !== undefined);
+  }
+  const { engine, id, calls } = reasoningSession();
+  await assert.rejects(engine.send(id, 'Unsupported', [], 'legacy', { effort: 'ultra' }), { status: 400 });
+  assert.equal(calls.some(call => call.method === 'turn/start'), false);
+});
+
+test('a resumed active Codex turn preserves explicit effort for a retry and can still accept plain steering', async () => {
+  const { engine, id, calls } = reasoningSession({ status: 'active' });
+  await assert.rejects(engine.send(id, 'Try another level', [], undefined, { effort: 'ultra' }), { status: 409 });
+  assert.equal(calls.some(call => call.method === 'turn/steer' || call.method === 'turn/start'), false);
+  await engine.send(id, 'Continue', [], undefined, { model: 'standard', defaultEffort: 'low' });
+  assert.equal(calls.at(-1).method, 'turn/steer');
+});
