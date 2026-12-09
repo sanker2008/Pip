@@ -937,5 +937,5 @@ export function createForms(ctx) {
       toast(errorMessage(err));
     } finally { saving = false; button.disabled = false; }
   }
-  return { openBot, openBinding, openSidecar, taskDetail, runDetail, attachRunFiles, clearDetail:() => attachRunFiles(null), handle };
+  return { confirm, openBot, openBinding, openSidecar, taskDetail, runDetail, attachRunFiles, clearDetail:() => attachRunFiles(null), handle };
 }

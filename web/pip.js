@@ -169,8 +169,8 @@ function newRoom(group, botId) {
   $('dialog-title').textContent = group ? '发起群聊' : '新建对话';
   $('dialog-body').innerHTML = '<form class="detail-stack"><label class="field">对话名称<input name="title" maxlength="120" placeholder="' +
     (group ? '例如：新品发布' : '例如：选题讨论') + '"></label>' +
-    (group ? '<fieldset><legend>群成员</legend>' + state.data.bots.map(bot =>
-      '<label class="binding-row"><input type="checkbox" name="members" value="' + html(bot.id) + '">' + html(bot.name) + '</label>').join('') + '</fieldset>' : '') +
+    (group ? '<fieldset class="room-members"><legend>群成员</legend><div class="room-member-list">' + state.data.bots.map(bot =>
+      '<label><input type="checkbox" name="members" value="' + html(bot.id) + '"><span>' + html(bot.name) + '</span></label>').join('') + '</div></fieldset>' : '') +
     '<p role="alert"></p><button class="primary">开始对话</button></form>';
   const form = $('dialog-body').querySelector('form');
   form.onsubmit = async event => {
@@ -279,6 +279,8 @@ function updateRoomCommands(room) {
 function drawRoom(id) {
   const room = state.data.rooms?.find(item => item.id === id);
   $('room-compose').hidden = !room;
+  $('room-delete').hidden = !room;
+  $('room-delete').dataset.id = id;
   $('room-title').textContent = room?.title || '找不到这段对话';
   $('room-members').textContent = room?.botIds.map(botName).join('、') || '';
   const memberIds = room?.botIds.filter(id => byId('bots',id)) || [];
@@ -514,7 +516,8 @@ function draw(navigate=false) {
   $('team-overview').hidden = !attentionMarkup;
   if (attentionMarkup) update('team-overview', attentionMarkup);
   $('talent-market').hidden = true;
-  $('collection-heading').hidden = true;
+  $('collection-heading').hidden = !teamHome;
+  if (teamHome) update('collection-heading', '伙伴工位 <span class="page-count">' + visible.length + (visible.length !== bots.length ? ' / ' + bots.length : '') + '</span>');
   $('board-layout').classList.toggle('team-layout', false);
   syncDrawer(false);
   $('board-layout').dataset.selected = id && hasDetail ? 'true' : 'false';
@@ -535,15 +538,14 @@ function draw(navigate=false) {
     page === 'team' ? '查看伙伴配置、项目会话和工作记录。' :
     '查看任务进度、执行结果和交付文件。';
   update('page-heading','<div class="page-breadcrumb"><span>Pip</span><span aria-hidden="true">/</span>' + pageNames[page] + '</div>' +
-    '<header class="page-head"><div class="page-title"><div class="pg-head-brand"><img class="pg-head-logo" src="./pip.png" width="44" height="44" alt=""><div><p class="pg-eyebrow">PIP WORKSPACE</p><h1 tabindex="-1">' + title + '</h1></div></div>' + (subtitle ? '<p>' + subtitle + '</p>' : '') + '</div>' +
+    '<header class="page-head">' + (teamHome ? '<svg class="wb-landscape" viewBox="0 370 1200 270" preserveAspectRatio="none" aria-hidden="true"><use href="#workbench-hills"/></svg>' : '') + '<div class="page-title"><div class="pg-head-brand"><img class="pg-head-logo" src="./pip.png" width="44" height="44" alt=""><div>' + (teamHome ? '' : '<p class="pg-eyebrow">PIP WORKSPACE</p>') + '<h1 tabindex="-1">' + title + '</h1></div></div>' + (subtitle ? '<p>' + subtitle + '</p>' : '') + '</div>' +
     '<div class="actions">' + refreshBtn + primary + '</div></header>');
   update('status-filters',filter.labels.map(([value,label]) =>
     '<button type="button" data-action="filter" data-id="' + value + '" aria-pressed="' + (filter.status === value) + '">' +
     label + '</button>').join(''));
-  const rows = visible.map(entry => {
+  const rows = teamHome ? '' : visible.map(entry => {
     const active = selected === entry;
     if (page === 'runs') return runRow(entry,active);
-    if (teamHome) return monsters.card(entry);
     const activity = botActivity(entry.id, state.data.runs);
     return row(routeId('team',entry.id),entry.name,engineLabel(entry),chip(activity.label,activity.kind),active,botAvatar(entry,true));
   }).join('');
@@ -554,8 +556,6 @@ function draw(navigate=false) {
   const homeMarkup = teamHome
     ? '<div class="wb-home-grid">' +
         '<section class="wb-home-bots" aria-label="伙伴工位">' +
-          (entries.length ? '<div class="wb-section-head"><h2>伙伴工位</h2><span class="page-count">' +
-            visible.length + (visible.length !== bots.length ? ' / ' + bots.length : '') + '</span></div>' : '') +
           monsters.scene(visible, emptyState) +
         '</section>' +
         '<section class="wb-home-progress">' + monsters.progressPanel(progressFilter) + '</section>' +
@@ -744,6 +744,17 @@ document.addEventListener('click', async event => {
   const el = event.target.closest('button[data-action]');
   if (!el) return;
   const {action:name,id} = el.dataset;
+  if (name === 'room-delete') {
+    const room = state.data.rooms.find(item => item.id === id);
+    if (!room) return;
+    return forms.confirm('删除对话', '删除“' + room.title + '”及其工作台消息和运行记录？伙伴、伙伴记忆及底层会话会保留。', '删除对话', async () => {
+      await api(idPath('rooms', id), 'DELETE');
+      roomDrafts.delete(id);
+      roomAttachments.delete(id);
+      composingRoom = null;
+      location.hash = 'team';
+    });
+  }
   if (name === 'drawer-toggle') {
     drawerOpen = !drawerOpen;
     return draw();

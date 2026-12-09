@@ -30,9 +30,11 @@
         <path class="pg-fill-sprig" d="M135,840 c-24,-34 -20,-74 4,-96 c16,28 18,62 6,94 Z M150,842 c2,-44 22,-80 54,-92 c6,34 -8,68 -42,92 Z M162,844 c24,-22 52,-32 78,-28 c-12,26 -36,38 -72,34 Z"/>
         <path class="pg-fill-sprig" d="M1015,790 c-20,-32 -14,-68 8,-88 c14,26 14,58 2,86 Z M1028,792 c4,-40 24,-72 52,-82 c4,30 -10,62 -40,82 Z M1038,794 c22,-20 48,-28 72,-22 c-10,24 -34,34 -66,30 Z"/>
       </g>
+      <g id="workbench-hills">
       <path class="pg-fill-hill-far" d="M-20,560 C250,410 530,575 820,475 C1015,410 1135,470 1220,445 L1220,1620 L-20,1620 Z"/>
       <path class="pg-fill-hill-mid" d="M-20,505 C265,610 570,435 885,530 C1065,585 1155,515 1220,540 L1220,1620 L-20,1620 Z"/>
       <path class="pg-fill-meadow" d="M-20,600 C320,555 740,625 1220,570 L1220,1620 L-20,1620 Z"/>
+      </g>
     </svg>
     <svg class="pg-scene pg-scene-dusk" viewBox="0 0 1200 1600" preserveAspectRatio="xMidYMid slice">
       <defs>
@@ -71,7 +73,7 @@
       <div id="offline" class="notice" role="status" hidden><span></span><button type="button" data-action="refresh">重试</button></div>
       
       <section id="room-view" class="settings-page" hidden>
-        <a href="#team">← 工作台</a><h1 id="room-title"></h1><p id="room-members"></p>
+        <a href="#team">← 工作台</a> <button type="button" class="compact" id="room-delete" data-action="room-delete" hidden>删除对话</button><h1 id="room-title"></h1><p id="room-members"></p>
         <div id="room-history" class="detail-stack"></div>
         <form id="room-compose" class="settings-section" aria-label="发送消息">
           <label class="field" id="room-to">发给<select id="room-recipient" name="botId"></select></label>

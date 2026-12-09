@@ -104,10 +104,13 @@ export function pickMarketHoppers(total, count, exclude = new Set(), random = Ma
   return pool.slice(0, target);
 }
 
-export function createMonsterWorkbench({ state, html, icon, action, botAvatar, engineLabel, botName, dateTime, statuses }) {
+function lastActivityAt(run) {
+  return run.finishedAt || run.startedAt || run.createdAt;
+}
+
+export function createMonsterWorkbench({ state, html, icon, action, botAvatar, botName, dateTime, statuses }) {
   const badge = (label, kind) => '<span class="monster-status ' + html(kind) + '"><i aria-hidden="true"></i>' + html(label) + '</span>';
   const iconMarkup = name => icon ? icon(name) : '';
-  const formatEngine = bot => engineLabel ? engineLabel(bot) : (bot?.engine === 'antigravity' ? 'Antigravity' : 'Codex');
   const formatDate = value => dateTime ? dateTime(value) : String(value || '');
   const statusText = kind => statuses?.[kind] || kind;
   const chatHref = (thread, run) => './chat?' + new URLSearchParams({ thread, ...(run ? { run } : {}) });
@@ -229,8 +232,7 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
         const label = waiting ? '等待授权' : '执行失败';
         const detailHref = '#runs/' + encodeURIComponent(run.id);
         const actions = waiting && run.threadId
-          ? '<a class="button primary compact" href="' + html(chatHref(run.threadId, run.id)) + '">立即审批</a>' +
-            '<a class="button compact" href="' + detailHref + '">详情</a>'
+          ? '<a class="button primary compact" href="' + html(chatHref(run.threadId, run.id)) + '">立即审批</a>'
           : '<a class="button ' + (waiting ? 'primary ' : '') + 'compact" href="' + detailHref + '">' +
             (waiting ? '去处理' : '查看详情') + '</a>';
         return '<div class="wb-attention-item" data-status="' + kind + '">' +
@@ -261,29 +263,29 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
       activityMarkup = '<p class="wb-bot-instructions">' + html(bot.instructions || '尚未填写工作说明。') + '</p>';
     }
     return '<article class="wb-bot-card" data-status="' + html(activity.kind) + '">' +
-      '<div class="wb-bot-card-head">' +
-        '<a class="wb-bot-identity" data-focus-key="identity-' + html(bot.id) + '" href="' + href + '" title="' + html(bot.name) + '">' +
-          botAvatar(bot) +
-          '<div class="wb-bot-meta"><h3>' + html(bot.name) + '</h3>' +
-          '<span class="wb-bot-engine">' + html(formatEngine(bot)) + (bot.model ? ' · ' + html(bot.model) : '') + '</span></div>' +
-        '</a>' +
-        '<span class="chip ' + html(activity.kind) + '">' + html(activity.label) + '</span>' +
-      '</div>' +
-      '<div class="wb-bot-activity ' + html(activity.kind) + '">' + activityMarkup + '</div>' +
-      '<div class="wb-bot-card-foot">' +
-        action('进入对话', 'bot-chat', bot.id, 'primary compact') +
-        '<a class="button compact" data-focus-key="profile-' + html(bot.id) + '" href="' + href + '">档案</a>' +
-      '</div></article>';
+      '<div class="wb-bot-card-head">' + botAvatar(bot) +
+        '<div class="wb-bot-meta"><h3><button type="button" data-action="bot-chat" data-id="' + html(bot.id) +
+          '" class="wb-bot-chat" aria-label="与' + html(bot.name) + '进入对话">' + html(bot.name) + '</button></h3>' +
+          '<span class="chip ' + html(activity.kind) + '">' + html(activity.label) + '</span></div>' +
+        '<a class="wb-profile" data-focus-key="profile-' + html(bot.id) + '" href="' + href + '">档案</a>' +
+      '</div><div class="wb-bot-activity">' + activityMarkup + '</div></article>';
   }
 
   function scene(bots, emptyMarkup) {
     if (!bots.length) return emptyMarkup;
-    return '<div class="wb-bot-grid">' + bots.map(card).join('') + '</div>';
+    const latest = new Map();
+    for (const run of state.data.runs) {
+      const time = lastActivityAt(run);
+      if (time > (latest.get(run.botId) || '')) latest.set(run.botId, time);
+    }
+    const ordered = [...bots].sort((a, b) =>
+      (latest.get(b.id) || '').localeCompare(latest.get(a.id) || ''));
+    return '<div class="wb-bot-grid">' + ordered.map(card).join('') + '</div>';
   }
 
   function progressPanel(progressFilter = 'all') {
     const tabs = [['all', '全部'], ['active', '进行中'], ['completed', '已完成']];
-    const sorted = activityRuns(state.data.runs);
+    const sorted = [...state.data.runs].sort((a, b) => lastActivityAt(b).localeCompare(lastActivityAt(a)));
     const filtered = sorted.filter(run => {
       if (progressFilter === 'active') return live(run);
       if (progressFilter === 'completed') return run.status === 'completed';
@@ -292,31 +294,17 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
     const items = filtered.slice(0, 8);
     const emptyText = progressFilter === 'active' ? '当前没有进行中的任务。'
       : progressFilter === 'completed' ? '还没有已完成的任务。'
-        : '还没有工作记录，点左侧任意伙伴即可开始协作。';
+        : '还没有工作记录，点任意伙伴即可开始协作。';
     const body = items.length ? '<div class="wb-progress-list">' + items.map(run => {
       const kind = runKind(run);
       const chipLabel = kind === 'waiting' ? '等待授权' : statusText(run.status);
       const detailHref = '#runs/' + encodeURIComponent(run.id);
-      const rawSnippet = run.error || (live(run) ? run.progress : '') || run.result || '';
-      const snippet = rawSnippet.replace(/\s+/g, ' ').trim().slice(0, 96);
-      const primaryLink = kind === 'waiting' && run.threadId
-        ? '<a class="button primary compact" href="' + html(chatHref(run.threadId, run.id)) + '">处理授权</a>'
-        : run.roomId
-          ? '<a class="button compact" href="#room/' + encodeURIComponent(run.roomId) + '">回对话</a>'
-          : run.threadId
-            ? '<a class="button compact" href="' + html(chatHref(run.threadId, run.id)) + '">继续修改</a>'
-            : '';
       return '<article class="wb-progress-item" data-status="' + html(kind) + '">' +
-        '<div class="wb-progress-meta">' +
-          '<span class="chip ' + html(kind) + '">' + html(chipLabel) + '</span>' +
+        '<div class="wb-progress-meta"><span class="chip ' + html(kind) + '">' + html(chipLabel) + '</span>' +
           '<span class="wb-progress-bot">' + html(botName(run.botId)) + '</span>' +
-          '<time datetime="' + html(run.createdAt) + '">' + html(formatDate(run.createdAt)) + '</time>' +
-        '</div>' +
-        '<a class="wb-progress-title" href="' + detailHref + '">' + html(run.title) + '</a>' +
-        (snippet ? '<p class="wb-progress-snippet">' + html(snippet) + '</p>' : '') +
-        '<div class="wb-progress-actions">' + primaryLink +
-          '<a class="button compact" href="' + detailHref + '">' + (run.status === 'completed' ? '查看产出' : '详情') + '</a>' +
-        '</div></article>';
+          '<time datetime="' + html(lastActivityAt(run)) + '">' + html(formatDate(lastActivityAt(run))) + '</time></div>' +
+        '<a class="wb-progress-title" href="' + detailHref + '">' + html(run.title) +
+          (run.status === 'completed' ? '<span class="visually-hidden"> · 查看产出</span>' : '') + '</a></article>';
     }).join('') + '</div>' : '<p class="wb-progress-empty">' + html(emptyText) + '</p>';
 
     return '<section class="wb-progress-panel" aria-label="最新工作进度">' +
