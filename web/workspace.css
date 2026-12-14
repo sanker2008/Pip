@@ -1,4 +1,3 @@
-/* Pasture Glass Shell, Scenery Backdrop & Navigation Capsule */
 *, *::before, *::after { box-sizing: border-box; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 [hidden] { display: none !important; }
@@ -11,7 +10,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 body {
   margin: 0;
   color: var(--pg-text, #FFFFFF);
-  background: var(--pg-sky-top, #5B8CC6);
+  background: var(--canvas);
   font-family: var(--pg-font-rounded, "SF Pro Rounded", ui-rounded, "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif);
   -webkit-font-smoothing: antialiased;
 }
@@ -21,52 +20,19 @@ body {
 }
 [tabindex="-1"]:focus { outline: none; }
 
-/* Full-bleed vector scenery layer */
-.pg-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
+/* Two cropped shapes, sized against the viewport rather than the scroll area. */
+body::before, body::after {
+  content: ""; position: fixed; z-index: -1; pointer-events: none;
+  inset: 0; clip-path: inset(0);
 }
-.pg-scene {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: none;
+body::before {
+  background: light-dark(#d8f8e7, #14543e);
+  clip-path: url(#pip-green);
 }
-body[data-scene="meadow"] .pg-scene-meadow,
-body:not([data-scene]) .pg-scene-meadow { display: block; }
-body[data-scene="dusk"] .pg-scene-dusk { display: block; }
-body[data-scene="bokeh"] .pg-scene-bokeh { display: block; }
-body:not([data-gated="true"]) .pg-meadow-decor { display: none; }
-
-.pg-stop-sky-top { stop-color: var(--pg-sky-top, #5B8CC6); }
-.pg-stop-sky-mid { stop-color: var(--pg-sky-mid, #8FAFD0); }
-.pg-stop-sky-low { stop-color: var(--pg-sky-low, #BFCDD6); }
-.pg-fill-sun { fill: var(--pg-sun, #DCDDAE); opacity: .9; }
-.pg-fill-cloud { fill: var(--pg-white, #FFFFFF); opacity: .28; }
-.pg-fill-sprig { fill: var(--pg-meadow-deep, #5F8C73); opacity: .55; }
-.pg-fill-hill-far { fill: var(--pg-hill-far, #7CA9AC); }
-.pg-fill-hill-mid { fill: var(--pg-hill-mid, #5A9692); }
-.pg-fill-meadow { fill: var(--pg-meadow, #7DA587); }
-
-.pg-stop-dusk-top { stop-color: var(--pg-dusk-top, #4F7DB4); }
-.pg-stop-dusk-mid { stop-color: var(--pg-dusk-mid, #86A9CC); }
-.pg-stop-dusk-peach { stop-color: var(--pg-dusk-peach, #F3D2B6); }
-.pg-fill-dusk-1 { fill: var(--pg-dusk-ridge-1, #86A2C6); }
-.pg-fill-dusk-2 { fill: var(--pg-dusk-ridge-2, #6282AD); }
-.pg-fill-dusk-3 { fill: var(--pg-dusk-ridge-3, #3F5F8C); }
-.pg-fill-dusk-4 { fill: var(--pg-dusk-ridge-4, #2E4A74); }
-
-.pg-stop-bokeh-top { stop-color: var(--pg-bokeh-top, #3E7CC2); }
-.pg-stop-bokeh-low { stop-color: var(--pg-bokeh-low, #66AEDD); }
-.pg-orb-aqua { fill: var(--pg-bokeh-aqua, #9BE7E8); opacity: .22; }
-.pg-orb-aqua-soft { fill: var(--pg-bokeh-aqua, #9BE7E8); opacity: .12; }
-.pg-orb-white { fill: var(--pg-white, #FFFFFF); opacity: .14; }
-.pg-orb-white-soft { fill: var(--pg-white, #FFFFFF); opacity: .09; }
-
+body::after {
+  background: light-dark(#e0ebff, #253e79);
+  clip-path: url(#pip-blue);
+}
 #shell, #gate, #chat-shell { position: relative; z-index: 1; }
 
 .workspace-frame {
@@ -159,7 +125,7 @@ body:not([data-gated="true"]) .pg-meadow-decor { display: none; }
   font-size: 12px;
 }
 .workspace-connection span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.workspace-connection i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--pg-butter, #F4E6A6); }
+.workspace-connection i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: light-dark(#008856,#67eac2); }
 .workspace-connection[data-offline] i { background: var(--pg-beak, #F2A65A); }
 .workspace-skip {
   position: fixed;
@@ -181,7 +147,7 @@ body:not([data-gated="true"]) .pg-meadow-decor { display: none; }
   .workspace-rail { padding-inline: 12px; }
 }
 
-/* Mobile Floating Navy Glass Tab Capsule */
+/* Floating mobile dock */
 @media (max-width: 760px) {
   .workspace-frame {
     grid-template-columns: minmax(0, 1fr);
@@ -214,7 +180,7 @@ body:not([data-gated="true"]) .pg-meadow-decor { display: none; }
   .workspace-utility { display: contents; }
   .workspace-pages a,
   .workspace-utility a.workspace-utility-link {
-    flex: 0 0 54px;
+    flex: 1 1 44px;
     min-height: 48px;
     height: 48px;
     padding: 0 10px;
@@ -226,9 +192,9 @@ body:not([data-gated="true"]) .pg-meadow-decor { display: none; }
   }
   .workspace-pages a span { display: none; }
   .workspace-pages a[aria-current="page"] {
-    flex: 1 1 auto;
+    flex: 1 0 auto;
     gap: 7px;
-    padding: 0 16px;
+    padding: 0 10px;
     background: var(--pg-white, #FFFFFF);
     color: var(--pg-navy, #2A4A73);
     font-weight: 650;
@@ -246,4 +212,109 @@ body:not([data-gated="true"]) .pg-meadow-decor { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .workspace-pages a { transition: none; }
+}
+
+/* Diffuse large surfaces; keep a crisp convex rim on small controls. */
+body :is(.workspace-rail, .gate-card, .pair-card, dialog, .composer, .sidebar, .toast),
+#board :is(.wb-bot-card, .wb-progress-panel, .wb-attention-list, .empty-state),
+#inspector, .settings-page .settings-section,
+#room-history .sheet, .record-list > .row {
+  -webkit-backdrop-filter: var(--frost);
+  backdrop-filter: var(--frost);
+  box-shadow: var(--shadow);
+  background-image: var(--glint);
+}
+body :is(.gate-card, .pair-card) { background-color: var(--pg-glass-card); padding: clamp(22px, 5vw, 36px); }
+body dialog { box-shadow: var(--rim), 0 24px 80px #0518324d; }
+body dialog::backdrop { background: #081b3d47; -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px); }
+body :is(.workspace-rail, .sidebar) { border: none; }
+@media (min-width: 761px) {
+  .workspace-rail { margin: 16px 0 16px 16px; top: 16px; height: calc(100dvh - 32px); border-radius: 30px; padding: 22px 12px; overflow-y: auto; }
+  .workspace-brand { padding-inline: 10px; }
+  .workspace-utility a.workspace-utility-link { min-height: 44px; font-size: inherit; opacity: 1; }
+}
+.workspace-connection i { box-shadow: 0 0 0 4px #18bf9321; }
+body :is(.workspace-pages a, .settings-nav a)[aria-current],
+body :is(.status-filters, .engine-switch) button[aria-pressed="true"] {
+  color: var(--accent); background: var(--glint), var(--lens);
+  box-shadow: var(--control-shadow); font-weight: 680;
+}
+body :is(.search-field, .thread-search, .status-filters, .settings-nav, .engine-switch) {
+  border-radius: 100px; box-shadow: var(--rim); background-color: var(--pg-glass-rest);
+}
+body :is(.primary, #new) { background-image: linear-gradient(#ffffff21, transparent); }
+body :is(.compact, .secondary, .refresh-button, .button, .page-head button):not(.primary, .text-button) { box-shadow: var(--control-shadow); }
+body :is(input:not([type=checkbox],[type=radio],[type=color]), textarea, select):not(.search-field *, .thread-search *, .composer *, #thread-grouping) {
+  box-shadow: inset 0 1px 4px #102c5417, 0 1px 0 var(--pg-glass-rim-bot);
+}
+body :is(input,textarea)::placeholder { color: var(--pg-text-tertiary); opacity: 1; }
+body select option { background: var(--canvas); color: var(--ink); }
+body :is(input[type=checkbox], input[type=radio]) { accent-color: var(--pg-navy); }
+body .composer:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 760px) {
+  body .workspace-rail { inset-inline: max(10px, calc(50% - 220px)); background-color: var(--pg-navy-glass); }
+  .workspace-pages a, .workspace-utility a.workspace-utility-link { min-width: 38px; padding-inline: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body :is(button, .button, .workspace-pages a, .settings-nav a, .wb-bot-card) {
+    transition: scale var(--spring), translate var(--spring), background-color 180ms ease;
+  }
+  @media (hover:hover) {
+    :is(.primary, .compact, .page-head button, .workspace-pages a, .secondary):hover:not(:disabled) { scale: 1.035; }
+    .wb-bot-card:hover { translate: 0 -3px; }
+  }
+  :is(button, .button, .workspace-pages a, .settings-nav a):not(:disabled, .wb-bot-chat):active { scale: .95; transition-duration: 95ms; }
+  dialog[open], .toast:not([hidden]) { animation: glass-rise var(--spring); }
+  @keyframes glass-rise { from { opacity: 0; translate: 0 10px; scale: .96; } }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  body::before, body::after { display: none; }
+  :root { --pg-glass-card: light-dark(#fff,#192b44); --pg-dialog-bg: var(--pg-glass-card); --pg-navy-glass: var(--pg-glass-card); --frost: none; }
+}
+.glass-optics { position: fixed; width: 0; height: 0; pointer-events: none; }
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  .glass-ready .workspace-rail,
+  .glass-ready .search-field, .glass-ready .composer {
+    backdrop-filter: url(#pip-rim) blur(9px) saturate(130%);
+  }
+}
+/* The lens moves independently of the foreground label. */
+:is(#workspace-nav, #settings-nav, #board .status-filters, .engine-switch) :is(a[aria-current], button[aria-pressed="true"]) {
+  position: relative; isolation: isolate; background: transparent; color: light-dark(#0747aa, #f4faff); box-shadow: none;
+}
+:is(.workspace-pages, .settings-nav, .status-filters, .engine-switch) :is(a[aria-current], button[aria-pressed="true"])::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; pointer-events: none;
+  background: var(--glint), var(--lens); box-shadow: var(--control-shadow);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+
+/* Keep native keyboard, disabled and form behavior on switches and checkboxes. */
+@media (forced-colors: none) {
+  #startup-enabled, #plans-dialog input[type="checkbox"], .room-member-list input[type="checkbox"], .skill-options input[type="checkbox"] {
+    appearance: none; display: inline-grid; place-items: center; vertical-align: middle;
+    width: 20px; height: 20px; flex: none; border-radius: 7px; cursor: pointer;
+    background: var(--pg-glass-rest); border: 1px solid var(--line); box-shadow: var(--control-shadow);
+  }
+  :is(#startup-enabled, #plans-dialog input[type="checkbox"], .room-member-list input, .skill-options input):checked { background: var(--pg-navy); }
+  :is(.room-member-list, .skill-options) input[type="checkbox"]:checked::after {
+    content: ""; width: 9px; height: 5px; border: solid white; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg);
+  }
+  #startup-enabled, #plans-dialog input[type="checkbox"] {
+    width: 46px; height: 27px; padding: 2px; border-radius: 20px; justify-content: start;
+    background-color: color-mix(in srgb, var(--muted) 38%, transparent);
+  }
+  #startup-enabled::before, #plans-dialog input[type="checkbox"]::before {
+    content: ""; width: 21px; height: 21px; border-radius: 50%; background: white; box-shadow: 0 1px 4px #0b234d55;
+  }
+  #startup-enabled:checked::before, #plans-dialog input[type="checkbox"]:checked::before { translate: 19px; }
+  #startup-enabled:disabled, #plans-dialog input[type="checkbox"]:disabled { opacity: .55; cursor: default; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #startup-enabled::before, #plans-dialog input[type="checkbox"]::before { transition: translate var(--spring), scale var(--spring); }
+  #startup-enabled:active::before, #plans-dialog input[type="checkbox"]:active::before { scale: 1.16 1.04; }
+}
+@media (forced-colors: active) {
+  :is(.workspace-pages, .settings-nav, .status-filters, .engine-switch) :is(a[aria-current], button[aria-pressed="true"]) {
+    outline: 2px solid Highlight; outline-offset: -3px;
+  }
 }

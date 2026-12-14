@@ -35,9 +35,10 @@ internal sealed class Workbench : Form
         ClientSize = new Size(1160, 780);
         MinimumSize = new Size(720, 500);
         StartPosition = FormStartPosition.CenterScreen;
-        var content = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+        var content = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(210, 233, 255) };
         web.Dock = DockStyle.Fill;
         status.Dock = DockStyle.Fill;
+        status.ForeColor = Color.FromArgb(16, 35, 62);
         status.TextAlign = ContentAlignment.MiddleCenter;
         status.Text = "正在启动工作台…";
         status.Font = new Font("Microsoft YaHei UI", 11);

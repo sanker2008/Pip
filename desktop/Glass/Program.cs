@@ -61,7 +61,7 @@ public sealed partial class GlassApp : Application
         if (Microsoft.UI.Composition.SystemBackdrops.DesktopAcrylicController.IsSupported())
             window.SystemBackdrop = new SilverBackdrop();
         else
-            root.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 237, 241, 245));
+            root.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 210, 233, 255));
         window.SetTitleBar(Find<Grid>("TitleArea"));
         string icon = Path.Combine(AppContext.BaseDirectory, "Pip.ico");
         window.AppWindow.SetIcon(icon);
@@ -166,9 +166,9 @@ internal sealed class SilverBackdrop : SystemBackdrop
     {
         base.OnTargetConnected(target, root);
         controller = new DesktopAcrylicController {
-            TintColor = Windows.UI.Color.FromArgb(255, 245, 249, 253),
+            TintColor = Windows.UI.Color.FromArgb(255, 195, 226, 255),
             TintOpacity = .38f, LuminosityOpacity = .62f,
-            FallbackColor = Windows.UI.Color.FromArgb(255, 232, 238, 244)
+            FallbackColor = Windows.UI.Color.FromArgb(255, 210, 233, 255)
         };
         controller.SetSystemBackdropConfiguration(GetDefaultSystemBackdropConfiguration(target, root));
         controller.AddSystemBackdropTarget(target);

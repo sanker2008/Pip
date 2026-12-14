@@ -37,6 +37,7 @@ async function until(check) {
 async function checkSceneAssets(get) {
   const images = ['cave-room', 'workbench', ...Array.from({ length: 32 }, (_, index) => 'monster-' + String(index + 1).padStart(2, '0'))];
   for (const [path, type] of [
+    ['liquid.webp', 'image/webp'],
     ['cave-workbench.css', 'text/css'],
     ['scene-assets.js', 'text/javascript'],
     ...images.map(name => ['scene/' + name + '.webp', 'image/webp']),

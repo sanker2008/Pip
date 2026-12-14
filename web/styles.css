@@ -26,7 +26,7 @@ h1, h2, p { margin: 0; }
   padding: 7px 13px;
   white-space: nowrap;
 }
-.primary { background: var(--accent); color: var(--on-accent); font-weight: 650; }
+.primary { background: var(--pg-navy); color: var(--on-accent); font-weight: 650; }
 .primary:hover:not(:disabled) { background: var(--accent-hover); }
 .secondary { background: var(--soft); color: var(--ink); }
 .sidebar .secondary, .older.secondary, .permission-request .secondary, .composer .secondary { background: var(--surface); }
@@ -36,7 +36,7 @@ h1, h2, p { margin: 0; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .icon-button.quiet { width: 44px; flex-shrink: 0; padding-inline: 0; }
 .icon { display: block; width: 20px; height: 20px; flex: none; }
-#new { width: 42px; height: 42px; background: var(--accent); color: var(--on-accent); }
+#new { width: 42px; height: 42px; background: var(--pg-navy); color: var(--on-accent); }
 #new:hover { background: var(--accent-hover); }
 #new .icon { width: 26px; height: 26px; }
 .mark {
@@ -325,7 +325,7 @@ input[type="checkbox"] {
 .status.working { color: var(--accent); font-weight: 650; }
 dialog { width: min(calc(100% - 28px), 416px); padding: 0; border: 0; border-radius: var(--radius); color: var(--ink); background: var(--surface); box-shadow: 0 12px 28px #14282029; }
 #plans-dialog button { min-height: 40px; padding: 7px 14px; background: var(--soft); color: var(--ink); font-weight: 600; }
-#plans-dialog button[type="submit"] { background: var(--accent); color: var(--on-accent); font-weight: 650; }
+#plans-dialog button[type="submit"] { background: var(--pg-navy); color: var(--on-accent); font-weight: 650; }
 dialog::backdrop { background: #15282065; }
 dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 21px; }
 dialog h2 { font-size: 21px; margin-bottom: 3px; }
@@ -391,7 +391,7 @@ dialog h2 { font-size: 21px; margin-bottom: 3px; }
 }
 
 
-/* Pasture Glass Bokeh Conversation Overrides */
+/* Conversation materials */
 .gate, .sidebar, .chat, .chat-foot { background: transparent; }
 .pair-card {
   background: var(--pg-glass-card);
@@ -419,7 +419,7 @@ dialog h2 { font-size: 21px; margin-bottom: 3px; }
   border-radius: var(--pg-radius-pill);
   background: var(--pg-navy);
   color: var(--pg-white);
-  box-shadow: 0 3px 0 var(--pg-navy-lip);
+  box-shadow: var(--primary-shadow);
 }
 .primary:hover:not(:disabled), #new:hover { background: var(--pg-navy-hover); }
 .secondary, .tab {
@@ -490,3 +490,14 @@ dialog {
     box-shadow: none;
   }
 }
+
+@media (min-width: 761px) {
+  .app { padding: 16px; gap: 16px; }
+  .sidebar, .chat { border-radius: var(--radius); overflow: hidden; }
+  .chat { background: var(--pg-glass-rest); box-shadow: var(--rim); }
+}
+.engine-switch .tab:not([aria-pressed="true"]) { background: transparent; border-color: transparent; }
+.bubble.user { background: var(--pg-butter-soft); color: var(--ink); }
+.message .bubble, .thread[aria-current="true"] { box-shadow: var(--control-shadow); }
+.chat-head, .chat-context { background-color: var(--pg-glass-card); }
+.composer { padding: 10px; }

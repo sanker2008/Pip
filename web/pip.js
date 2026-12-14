@@ -66,8 +66,6 @@ async function api(path, method = 'GET', body, signal) {
 }
 function gate(needPair, message = '') {
   document.body?.classList?.remove('cave-home');
-  document.body?.setAttribute?.('data-gated', 'true');
-  document.body?.setAttribute?.('data-scene', 'meadow');
   drawerOpen = false;
   state.online = false;
   state.paired = false;
@@ -115,7 +113,7 @@ const empty = message => '<p class="empty">' + html(message) + '</p>';
 function action(label, name, id, css='') {
   const add = label.startsWith('＋ ');
   return '<button type="button" data-action="' + html(name) + '" data-id="' + html(id) +
-    '" class="' + html(css) + '">' + (add ? icon('plus') : '') + html(add ? label.slice(2) : label) + '</button>';
+    '" class="' + html(css) + '">' + (add ? icon('plus') : name === 'group-new' ? icon('conversation') : '') + html(add ? label.slice(2) : label) + '</button>';
 }
 function botAvatar(bot, lazy = false) {
   const url = bot?.avatarUrl;
@@ -465,14 +463,25 @@ function syncDrawer(teamHome) {
   toggle.setAttribute?.('aria-expanded', String(open));
   toggle.setAttribute?.('aria-label', open ? '收起任务抽屉' : '展开任务抽屉');
 }
+function syncDeck() {
+  const deck = $('content').querySelector('.wb-bot-grid');
+  if (!deck) return;
+  const controls = $('deck-controls');
+  const end = deck.scrollWidth - deck.clientWidth;
+  controls.hidden = end < 2;
+  controls.firstElementChild.disabled = deck.scrollLeft < 1;
+  controls.lastElementChild.disabled = deck.scrollLeft >= end - 1;
+}
+window.addEventListener('resize', syncDeck);
+
 function draw(navigate=false) {
   if (!state.paired) return;
   const {page,id,planId} = locationView();
   const changed = currentPage !== page;
   currentPage = page;
   document.body?.classList?.remove('cave-home');
-  document.body?.setAttribute?.('data-scene', page === 'room' ? 'bokeh' : (page === 'runs' || page === 'settings') ? 'dusk' : 'meadow');
   setWorkspacePage(page);
+  if (page !== 'team') $('team-actions').hidden = true;
   $('settings').hidden = page !== 'settings';
   $('board').hidden = page === 'settings' || page === 'room';
   $('room-view').hidden = page !== 'room';
@@ -526,20 +535,24 @@ function draw(navigate=false) {
   $('filters').hidden = !entries.length;
   if (changed) {
     $('search').value = filter.query;
-    $('search').placeholder = page === 'team' ? '搜索伙伴、引擎或技能' : '搜索名称、伙伴或项目';
+    $('search').placeholder = page === 'team' ? '搜索伙伴或技能' : '搜索名称、伙伴或项目';
   }
   const primary = page === 'team' ? (bots.length >= 2 ? action('群聊','group-new','') : '') + action('＋ 添加伙伴','bot-new','','') :
     '';
   const refreshBtn = action('刷新','refresh-view','','refresh-button');
-  const title = pageNames[page];
+  const hour = new Date().getHours();
+  const greeting = hour < 6 || hour >= 18 ? '晚上好' : hour < 12 ? '早上好' : '下午好';
+  const title = teamHome ? greeting + '，我的伙伴们！' : pageNames[page];
+  $('team-actions').hidden = !teamHome;
+  if (teamHome) update('team-actions', '<button type="button" data-action="progress-jump">' + icon('calendar') + '工作进度</button>' + primary);
   const summary = workbenchSummary(state.data);
   const subtitleParts = [summary.companions ? summary.companions + ' 位伙伴' : '', summary.active ? summary.active + ' 项进行中' : '', summary.waiting ? summary.waiting + ' 项待授权' : '', summary.projects ? summary.projects + ' 个项目' : ''].filter(Boolean);
   const subtitle = teamHome ? (subtitleParts.length ? subtitleParts.join(' · ') : '查看伙伴动态、最新工作进度与产出交付。') :
     page === 'team' ? '查看伙伴配置、项目会话和工作记录。' :
     '查看任务进度、执行结果和交付文件。';
   update('page-heading','<div class="page-breadcrumb"><span>Pip</span><span aria-hidden="true">/</span>' + pageNames[page] + '</div>' +
-    '<header class="page-head">' + (teamHome ? '<svg class="wb-landscape" viewBox="0 370 1200 270" preserveAspectRatio="none" aria-hidden="true"><use href="#workbench-hills"/></svg>' : '') + '<div class="page-title"><div class="pg-head-brand"><img class="pg-head-logo" src="./pip.png" width="44" height="44" alt=""><div>' + (teamHome ? '' : '<p class="pg-eyebrow">PIP WORKSPACE</p>') + '<h1 tabindex="-1">' + title + '</h1></div></div>' + (subtitle ? '<p>' + subtitle + '</p>' : '') + '</div>' +
-    '<div class="actions">' + refreshBtn + primary + '</div></header>');
+    '<header class="page-head"><div class="page-title"><div class="pg-head-brand"><img class="pg-head-logo" src="./pip.png" width="44" height="44" alt=""><div>' + (teamHome ? '' : '<p class="pg-eyebrow">PIP WORKSPACE</p>') + '<h1 tabindex="-1">' + title + '</h1></div></div>' + (subtitle ? '<p>' + subtitle + '</p>' : '') + '</div>' +
+    '<div class="actions">' + refreshBtn + (teamHome ? '' : primary) + '</div></header>');
   update('status-filters',filter.labels.map(([value,label]) =>
     '<button type="button" data-action="filter" data-id="' + value + '" aria-pressed="' + (filter.status === value) + '">' +
     label + '</button>').join(''));
@@ -561,7 +574,18 @@ function draw(navigate=false) {
         '<section class="wb-home-progress">' + monsters.progressPanel(progressFilter) + '</section>' +
       '</div>'
     : rows ? '<div class="record-list">' + rows + '</div>' : emptyState;
-  update('content', homeMarkup);
+  const oldDeck = $('content').querySelector('.wb-bot-grid');
+  const deckKey = JSON.stringify([filter.status, query]);
+  const offset = oldDeck?.dataset.filter === deckKey ? oldDeck.scrollLeft : 0;
+  const replaced = update('content', homeMarkup);
+  const deck = teamHome && $('content').querySelector('.wb-bot-grid');
+  $('deck-controls').hidden = !deck;
+  if (deck && replaced) {
+    deck.dataset.filter = deckKey;
+    deck.scrollLeft = offset;
+    deck.onscroll = syncDeck;
+  }
+  if (deck) syncDeck();
   if (!selected) {
     forms.clearDetail();
   } else {
@@ -610,7 +634,6 @@ async function refresh(force=false) {
     const first = !state.paired;
     if (first) landingPage = 'team';
     state.online = state.paired = true;
-    document.body?.setAttribute?.('data-gated', 'false');
     $('shell').hidden = false;
     $('gate').hidden = true;
     $('offline').hidden = true;
@@ -754,6 +777,19 @@ document.addEventListener('click', async event => {
       composingRoom = null;
       location.hash = 'team';
     });
+  }
+  if (name === 'progress-jump') {
+    const panel = $('content').querySelector('.wb-home-progress');
+    panel.tabIndex = -1;
+    panel.focus({preventScroll:true});
+    return panel.scrollIntoView({block:'center'});
+  }
+  if (name === 'deck') {
+    const deck = $('content').querySelector('.wb-bot-grid');
+    if (!deck || deck.children.length < 2) return;
+    const step = deck.children[1].offsetLeft - deck.children[0].offsetLeft;
+    const count = Math.max(1, Math.round(deck.clientWidth / step));
+    return deck.scrollBy({left: Number(id) * step * count, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   }
   if (name === 'drawer-toggle') {
     drawerOpen = !drawerOpen;

@@ -46,7 +46,10 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         window.isReleasedWhenClosed = false
         window.center()
         window.setFrameAutosaveName("PipWorkbench")
-        let container = NSView()
+        let container = NSVisualEffectView()
+        container.material = .underWindowBackground
+        container.blendingMode = .behindWindow
+        container.state = .followsWindowActiveState
         let configuration = WKWebViewConfiguration()
         configuration.applicationNameForUserAgent = "PipDesktop/1.0"
         web = WKWebView(frame: .zero, configuration: configuration)

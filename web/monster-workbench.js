@@ -108,7 +108,7 @@ function lastActivityAt(run) {
   return run.finishedAt || run.startedAt || run.createdAt;
 }
 
-export function createMonsterWorkbench({ state, html, icon, action, botAvatar, botName, dateTime, statuses }) {
+export function createMonsterWorkbench({ state, html, icon, action, botAvatar, engineLabel, botName, dateTime, statuses }) {
   const badge = (label, kind) => '<span class="monster-status ' + html(kind) + '"><i aria-hidden="true"></i>' + html(label) + '</span>';
   const iconMarkup = name => icon ? icon(name) : '';
   const formatDate = value => dateTime ? dateTime(value) : String(value || '');
@@ -243,7 +243,7 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, b
       }).join('') + '</div></section>';
   }
 
-  function card(bot) {
+  function card(bot, index) {
     const activity = botActivity(bot.id, state.data.runs);
     const href = '#bot/' + encodeURIComponent(bot.id);
     const latestFinished = !activity.run
@@ -263,12 +263,14 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, b
       activityMarkup = '<p class="wb-bot-instructions">' + html(bot.instructions || '尚未填写工作说明。') + '</p>';
     }
     return '<article class="wb-bot-card" data-status="' + html(activity.kind) + '">' +
-      '<div class="wb-bot-card-head">' + botAvatar(bot) +
-        '<div class="wb-bot-meta"><h3><button type="button" data-action="bot-chat" data-id="' + html(bot.id) +
-          '" class="wb-bot-chat" aria-label="与' + html(bot.name) + '进入对话">' + html(bot.name) + '</button></h3>' +
-          '<span class="chip ' + html(activity.kind) + '">' + html(activity.label) + '</span></div>' +
-        '<a class="wb-profile" data-focus-key="profile-' + html(bot.id) + '" href="' + href + '">档案</a>' +
-      '</div><div class="wb-bot-activity">' + activityMarkup + '</div></article>';
+      botAvatar(bot) +
+      '<span class="wb-number" aria-hidden="true">' + String(index + 1).padStart(2,'0') + '</span>' +
+      '<div class="wb-bot-card-head"><h3><button type="button" data-action="bot-chat" data-id="' + html(bot.id) +
+        '" class="wb-bot-chat" aria-label="与' + html(bot.name) + '进入对话">' + html(bot.name) + '</button></h3>' +
+        '<a class="wb-profile" data-focus-key="profile-' + html(bot.id) + '" href="' + href + '">档案</a></div>' +
+      '<div class="wb-bot-activity">' + activityMarkup + '</div>' +
+      '<div class="wb-bot-meta"><span class="chip ' + html(activity.kind) + '">' + html(activity.label) + '</span>' +
+        '<small>' + html(engineLabel ? engineLabel(bot) : bot.engine || 'Codex') + '</small></div></article>';
   }
 
   function scene(bots, emptyMarkup) {

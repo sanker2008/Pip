@@ -58,6 +58,8 @@ spacing:
   tab-height: 62px
 ---
 
+> Historical reference. For the current Pip interface, see [Liquid Glass](docs/liquid-glass.md).
+
 # Design System: Pasture Glass (iOS)
 
 All dimensions are iOS points (front matter writes `px`; 1px = 1pt). Reference device: iPhone 17 Pro, 402pt wide. Sample product: **Pim & Page**, a reading companion with an owlet mascot.

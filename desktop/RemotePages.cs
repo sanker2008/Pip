@@ -168,7 +168,7 @@ internal sealed partial class ControlPanel
         {
             var card = new Panel { BackColor = Color.White };
             card.SetBounds(0, top, 470, height);
-            Round(card, 12);
+            Round(card, 18);
             parent.Controls.Add(card);
             return card;
         }
@@ -338,7 +338,7 @@ internal sealed partial class ControlPanel
         {
             var surface = new Panel { BackColor = Paper };
             surface.SetBounds(x, y, width, 34);
-            Round(surface, 9);
+            Round(surface, 14);
             parent.Controls.Add(surface);
             var field = new TextBox { AccessibleName = name, BorderStyle = BorderStyle.None,
                 BackColor = Paper, ForeColor = Ink };

@@ -32,7 +32,7 @@ export function insertSwarmCommand(input) {
 export function workspaceNav(active) {
   const rail = document.getElementById('workspace-nav');
   const link = ([id, href, glyph, title], cls = '') =>
-    '<a data-page="' + id + '"' + (cls ? ' class="' + cls + '"' : '') + ' href="' + href + '">' +
+    '<a aria-label="' + title + '" data-page="' + id + '"' + (cls ? ' class="' + cls + '"' : '') + ' href="' + href + '">' +
     icon(glyph) + '<span>' + title + '</span></a>';
   rail.innerHTML = '<a class="workspace-brand" href="./"><img class="pg-brand-logo" src="./pip.png" width="44" height="44" alt="">' +
     '<span class="workspace-brand-copy"><span class="workspace-brand-name">Pip<small id="workbench-version" hidden></small></span>' +
@@ -49,7 +49,7 @@ export function workspaceNav(active) {
 
 export function setWorkspacePage(active) {
   document.querySelectorAll('#workspace-nav [data-page]').forEach(link => {
-    if (link.dataset.page === active) link.setAttribute('aria-current', 'page');
+    if (link.dataset.page === (active === 'room' ? 'team' : active)) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
 }

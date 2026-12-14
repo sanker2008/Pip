@@ -46,12 +46,12 @@ internal sealed class PanelApplication : WindowsFormsApplicationBase
 internal sealed partial class ControlPanel : Form
 {
     private const int Port = 8765;
-    private static readonly Color Paper = Color.FromArgb(245, 247, 243);
-    private static readonly Color Ink = Color.FromArgb(21, 40, 32);
-    private static readonly Color Muted = Color.FromArgb(82, 100, 91);
-    private static readonly Color Line = Color.FromArgb(225, 231, 224);
-    private static readonly Color Accent = Color.FromArgb(22, 76, 58);
-    private static readonly Color AccentSoft = Color.FromArgb(232, 240, 234);
+    private static readonly Color Paper = Color.FromArgb(231, 242, 255);
+    private static readonly Color Ink = Color.FromArgb(16, 35, 62);
+    private static readonly Color Muted = Color.FromArgb(50, 72, 99);
+    private static readonly Color Line = Color.FromArgb(202, 221, 245);
+    private static readonly Color Accent = Color.FromArgb(18, 88, 203);
+    private static readonly Color AccentSoft = Color.FromArgb(220, 235, 255);
     private static readonly Color Online = Color.FromArgb(24, 103, 75);
     private static readonly Color OnlineSoft = Color.FromArgb(230, 245, 237);
     private static readonly Color Error = Color.FromArgb(149, 42, 45);
@@ -138,7 +138,7 @@ internal sealed partial class ControlPanel : Form
 
         var shell = new Panel { BackColor = Color.White };
         shell.SetBounds(202, 10, 518, 470);
-        Round(shell, 21);
+        Round(shell, 26);
         Controls.Add(shell);
         Label heading = AddLabel(shell, "局域网", 23, 13, 270, 42);
         heading.Font = new Font(Font.FontFamily, 20F, FontStyle.Bold);
@@ -174,7 +174,7 @@ internal sealed partial class ControlPanel : Form
             item.FlatAppearance.CheckedBackColor = Color.White;
             item.FlatAppearance.MouseOverBackColor = AccentSoft;
             item.SetBounds(14, 100 + i * 49, 174, 41);
-            Round(item, 12);
+            Round(item, 20);
             Bitmap icon = LoadNavigationIcon(icons[index]);
             item.Paint += (sender, args) => PaintNavigationIcon(args.Graphics, item, icon);
             item.Disposed += (sender, args) => icon.Dispose();
@@ -301,8 +301,8 @@ internal sealed partial class ControlPanel : Form
     {
         var bounds = ((Control)sender).ClientRectangle;
         if (bounds.Width == 0 || bounds.Height == 0) return;
-        using (var wash = new LinearGradientBrush(bounds, Color.FromArgb(224, 238, 253),
-            Color.FromArgb(251, 251, 255), 45F))
+        using (var wash = new LinearGradientBrush(bounds, Color.FromArgb(193, 232, 255),
+            Color.FromArgb(215, 209, 255), 45F))
             e.Graphics.FillRectangle(wash, bounds);
     }
 
@@ -335,7 +335,7 @@ internal sealed partial class ControlPanel : Form
     {
         var bounds = ((Panel)sender).ClientRectangle;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var wash = new LinearGradientBrush(bounds, Color.FromArgb(218, 234, 252),
+        using (var wash = new LinearGradientBrush(bounds, Color.FromArgb(211, 235, 255),
             Color.FromArgb(250, 251, 255), 12F))
             e.Graphics.FillRectangle(wash, bounds);
         using (var fold = new GraphicsPath())
@@ -345,7 +345,7 @@ internal sealed partial class ControlPanel : Form
             fold.AddLine(bounds.Width, bounds.Height / 5, bounds.Width, bounds.Height);
             fold.CloseFigure();
             using (var highlight = new LinearGradientBrush(bounds, Color.FromArgb(110, 255, 255, 255),
-                Color.FromArgb(110, 191, 214, 247), 55F))
+                Color.FromArgb(135, 144, 212, 255), 55F))
                 e.Graphics.FillPath(highlight, fold);
         }
     }
@@ -450,7 +450,7 @@ internal sealed partial class ControlPanel : Form
         };
         button.FlatAppearance.BorderSize = 0;
         button.SetBounds(x, y, width, height);
-        Round(button, 8);
+        Round(button, Math.Min(width, height) / 2);
         parent.Controls.Add(button);
         return button;
     }
@@ -471,6 +471,9 @@ internal sealed partial class ControlPanel : Form
                 return;
             }
             base.OnPaint(e);
+            // Native buttons use the same top highlight without painting over the caption.
+            using (var rim = new Pen(Color.FromArgb(144, Color.White)))
+                e.Graphics.DrawLine(rim, Height / 2, 1, Width - Height / 2, 1);
             if (!Focused || !base.ShowFocusCues) return;
             using (var stroke = new Pen(ForeColor) { DashStyle = DashStyle.Dot })
                 e.Graphics.DrawRectangle(stroke, 4, 4, ClientSize.Width - 9, ClientSize.Height - 9);

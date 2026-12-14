@@ -1,56 +1,36 @@
-/* Centralized Pasture Glass Design Tokens */
+/* Pip Liquid Glass. Semantic aliases below also serve the standalone chat. */
 :root {
   color-scheme: light;
-
-  /* Scenery palette */
-  --pg-sky-top: #5B8CC6;
-  --pg-sky-mid: #8FAFD0;
-  --pg-sky-low: #BFCDD6;
-  --pg-hill-far: #7CA9AC;
-  --pg-hill-mid: #5A9692;
-  --pg-meadow: #7DA587;
-  --pg-meadow-deep: #5F8C73;
-
-  --pg-dusk-top: #4F7DB4;
-  --pg-dusk-mid: #86A9CC;
-  --pg-dusk-peach: #F3D2B6;
-  --pg-dusk-ridge-1: #86A2C6;
-  --pg-dusk-ridge-2: #6282AD;
-  --pg-dusk-ridge-3: #3F5F8C;
-  --pg-dusk-ridge-4: #2E4A74;
-
-  --pg-bokeh-top: #3E7CC2;
-  --pg-bokeh-low: #66AEDD;
-  --pg-bokeh-aqua: #9BE7E8;
-  --pg-sun: #DCDDAE;
-
-  /* Glass, solid white, navy, ink & butter accent */
-  --pg-glass-rest: rgba(255, 255, 255, .15);
-  --pg-glass-card: rgba(255, 255, 255, .20);
-  --pg-glass-bubble: rgba(255, 255, 255, .22);
-  --pg-glass-active: rgba(255, 255, 255, .26);
-  --pg-glass-press: rgba(255, 255, 255, .30);
-  --pg-glass-rim-top: rgba(255, 255, 255, .55);
-  --pg-glass-rim-bot: rgba(255, 255, 255, .14);
-
-  --pg-white: #FFFFFF;
-  --pg-navy: #2A4A73;
-  --pg-navy-hover: #355B8C;
-  --pg-navy-lip: #1F3757;
-  --pg-navy-glass: rgba(42, 74, 115, .62);
-  --pg-rail-glass: rgba(42, 74, 115, .34);
-  --pg-dialog-bg: linear-gradient(165deg, rgba(102, 152, 204, .88) 0%, rgba(114, 165, 166, .90) 52%, rgba(122, 164, 134, .92) 100%);
-
-  --pg-text: #FFFFFF;
-  --pg-text-secondary: rgba(255, 255, 255, .82);
-  --pg-text-tertiary: rgba(255, 255, 255, .55);
-
-  --pg-butter: #F4E6A6;
-  --pg-butter-soft: rgba(244, 230, 166, .20);
-  --pg-blush: #FBE5DD;
-  --pg-beak: #F2A65A;
-  --pg-ink: #1C2B3F;
-
+  --canvas: light-dark(#fcfcfb, #15171d);
+  --veil: light-dark(#f8faf62e, #091c30be);
+  --pg-text: light-dark(#101114, #f5f9ff);
+  --pg-text-secondary: light-dark(#35373e, #d1e2f7);
+  --pg-text-tertiary: light-dark(#484950, #b7cbe6);
+  --pg-white: #fff;
+  --pg-navy: #15161a;
+  --pg-navy-hover: #34353b;
+  --pg-butter: light-dark(#213452, #9ed4ff);
+  --pg-butter-soft: light-dark(#dcebff, #214573);
+  --pg-beak: light-dark(#bc4526, #ffaf87);
+  --pg-ink: #101114;
+  --pg-glass-rest: light-dark(#ffffff52, #a7cbff14);
+  --pg-glass-card: light-dark(#ffffff91, #1d2231b8);
+  --pg-glass-bubble: light-dark(#ffffffa6, #182e50bd);
+  --pg-glass-active: light-dark(#ffffffbd, #537fba70);
+  --pg-glass-press: light-dark(#ffffffd1, #6184b657);
+  --pg-glass-rim-top: light-dark(#ffffffeb, #deefff66);
+  --pg-glass-rim-bot: light-dark(#ffffff75, #cbdeff24);
+  --pg-navy-glass: light-dark(#edf6ffdb, #142d50e0);
+  --pg-rail-glass: light-dark(#ffffff77, #10203d8c);
+  --pg-dialog-bg: light-dark(#faf9f5f5, #13233df2);
+  --lens: light-dark(#ffffffad, #95caff3d);
+  --glint: linear-gradient(135deg, #ffffff30, transparent 38%, transparent 69%, #ffffff16);
+  --rim: inset 0 1px 1px var(--pg-glass-rim-top), inset 0 -1px 1px var(--pg-glass-rim-bot), inset 1px 0 1px #ffffff42, inset -1px 0 1px #ffffff30;
+  --shadow: var(--rim), 0 2px 4px #16325c0a, 0 10px 28px -10px #0a275537;
+  --control-shadow: var(--rim), 0 2px 6px #09245316;
+  --primary-shadow: inset 0 1px 2px #ffffff80, inset 0 -2px 4px #00000029, 0 4px 12px #14151a24;
+  --frost: blur(19px) saturate(135%);
+  --spring: 360ms cubic-bezier(.22, 1.5, .4, 1);
   /* Typography */
   --pg-font-rounded: "SF Pro Rounded", ui-rounded, "PingFang SC", "Hiragino Maru Gothic ProN", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
   --pg-text-display: 33px;
@@ -64,10 +44,10 @@
   --pg-text-eyebrow: 15px;
 
   /* Radii */
-  --pg-radius-tile: 16px;
+  --pg-radius-tile: 14px;
   --pg-radius-bubble: 24px;
-  --pg-radius-row: 24px;
-  --pg-radius-card: 30px;
+  --pg-radius-row: 19px;
+  --pg-radius-card: 26px;
   --pg-radius-pill: 9999px;
 
   /* Spacing & Sizing */
@@ -80,65 +60,26 @@
   --pg-pill-height: 54px;
   --pg-tab-height: 62px;
 
-  /* Legacy semantic aliases mapped to Pasture Glass */
+  /* Shared semantic roles */
   font: 15px/1.5 var(--pg-font-rounded);
-  --canvas: var(--pg-sky-top);
   --surface: var(--pg-glass-card);
   --ink: var(--pg-text);
   --muted: var(--pg-text-secondary);
-  --line: var(--pg-glass-rim-bot);
+  --line: light-dark(#18396822, #c9defa26);
   --edge: var(--pg-glass-rim-top);
-  --accent: var(--pg-navy);
-  --on-accent: var(--pg-white);
+  --accent: var(--pg-butter);
+  --on-accent: #fff;
   --accent-hover: var(--pg-navy-hover);
   --wash: var(--pg-glass-active);
   --soft: var(--pg-glass-rest);
-  --lime: var(--pg-white);
-  --on-lime: var(--pg-navy);
+  --lime: var(--lens);
+  --on-lime: var(--pg-text);
   --focus: var(--pg-butter);
-  --warning: var(--pg-butter);
-  --warning-soft: var(--pg-butter-soft);
-  --danger: var(--pg-butter);
-  --danger-soft: rgba(42, 74, 115, .42);
-  --shadow: none;
+  --warning: light-dark(#814400,#ffe1a1);
+  --warning-soft: light-dark(#fff1d6,#593e1e);
+  --danger: light-dark(#a11e37,#ffb4bc);
+  --danger-soft: light-dark(#ffe7ec,#542939);
   --radius: var(--pg-radius-card);
   --rail-width: 220px;
 }
-
-/* Twilight / Night Pasture adaptation (preserves vector scenery, never flat grey/black) */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-
-  --pg-sky-top: #1E3554;
-  --pg-sky-mid: #31527A;
-  --pg-sky-low: #506F8E;
-  --pg-hill-far: #3A606B;
-  --pg-hill-mid: #2C5155;
-  --pg-meadow: #385B4C;
-  --pg-meadow-deep: #29463B;
-
-  --pg-dusk-top: #1D3152;
-  --pg-dusk-mid: #38567E;
-  --pg-dusk-peach: #6F5E6D;
-  --pg-dusk-ridge-1: #415A82;
-  --pg-dusk-ridge-2: #31486C;
-  --pg-dusk-ridge-3: #243755;
-  --pg-dusk-ridge-4: #1A2941;
-
-  --pg-bokeh-top: #1B3D6B;
-  --pg-bokeh-low: #2F6096;
-  --pg-bokeh-aqua: #6FBCC7;
-
-  --pg-glass-rest: rgba(255, 255, 255, .11);
-  --pg-glass-card: rgba(255, 255, 255, .14);
-  --pg-glass-bubble: rgba(255, 255, 255, .16);
-  --pg-glass-active: rgba(255, 255, 255, .20);
-  --pg-glass-press: rgba(255, 255, 255, .24);
-  --pg-glass-rim-top: rgba(255, 255, 255, .38);
-  --pg-glass-rim-bot: rgba(255, 255, 255, .10);
-
-  --pg-navy-glass: rgba(24, 43, 68, .72);
-  --pg-rail-glass: rgba(24, 43, 68, .48);
-  --pg-dialog-bg: linear-gradient(165deg, rgba(38, 67, 104, .92) 0%, rgba(49, 86, 92, .93) 55%, rgba(56, 91, 76, .94) 100%);
-  --danger-soft: rgba(24, 43, 68, .55);
-}
+:root[data-theme="dark"] { color-scheme: dark; }

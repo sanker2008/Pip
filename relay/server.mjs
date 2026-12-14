@@ -51,6 +51,7 @@ for (const [name, file, type] of [
   ['styles.css', 'web/styles.css', 'text/css'],
   ['icons.svg', 'web/icons.svg', 'image/svg+xml'],
   ['pip.png', 'web/pip.png', 'image/png'],
+  ['liquid.webp', 'web/liquid.webp', 'image/webp'],
   ['manifest.webmanifest', 'relay/manifest.webmanifest', 'application/manifest+json'],
   ['sw.js', 'relay/sw.js', 'text/javascript'],
   ['pwa-192.png', 'relay/pwa-192.png', 'image/png'],
