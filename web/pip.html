@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-pip-ui>
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#fcfcfb">
   <meta name="color-scheme" content="light dark">
   <script src="./theme.js"></script>
@@ -21,16 +21,23 @@
     <main id="main" tabindex="-1">
       <div id="offline" class="notice" role="status" hidden><span></span><button type="button" data-action="refresh">重试</button></div>
       
-      <section id="room-view" class="settings-page" hidden>
-        <a href="#team">← 工作台</a> <button type="button" class="compact" id="room-delete" data-action="room-delete" hidden>删除对话</button><h1 id="room-title"></h1><p id="room-members"></p>
-        <div id="room-history" class="detail-stack"></div>
+      <section id="room-view" aria-labelledby="room-title" hidden>
+        <header class="room-head">
+          <div class="room-head-inner">
+            <a class="icon-button" href="#team" aria-label="返回工作台" title="返回工作台"><svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#chevron-left"/></svg></a>
+            <div id="room-avatar" aria-hidden="true"></div>
+            <div class="room-title-block"><h1 id="room-title" tabindex="-1"></h1><p id="room-members"></p></div>
+            <button type="button" class="compact" id="room-delete" data-action="room-delete" hidden>删除对话</button>
+          </div>
+        </header>
+        <div class="room-scroll" id="room-scroll" tabindex="0" aria-label="对话记录"><div id="room-history" class="detail-stack"></div></div>
         <form id="room-compose" class="settings-section" aria-label="发送消息">
           <label class="field" id="room-to">发给<select id="room-recipient" name="botId"></select></label>
           <div id="room-swarm-tools" class="swarm-tools" hidden>
             <button id="room-insert-swarm" type="button" class="compact" aria-describedby="room-swarm-hint">多智能体协作</button>
             <small id="room-swarm-hint">/swarm · 由 Antigravity 分工，可能消耗更多额度</small>
           </div>
-          <label class="field">消息<textarea id="room-text" name="text" rows="3" maxlength="24000" placeholder="说说想法，或者直接交代工作…"></textarea></label>
+          <label class="field"><span class="visually-hidden">消息</span><textarea id="room-text" name="text" rows="2" maxlength="24000" placeholder="说说想法，或者直接交代工作…"></textarea></label>
           <input id="room-image-picker" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
           <div id="room-attachments" class="room-attachments" hidden></div>
           <div class="room-compose-foot">
@@ -67,16 +74,28 @@
       <section id="settings" class="settings-page" hidden>
         <header class="page-head"><h1 tabindex="-1">设置</h1><small id="mobile-version" hidden></small></header>
         <nav id="settings-nav" class="settings-nav" aria-label="设置分类">
-          <a href="#settings" data-settings="general">常规</a>
-          <a href="#settings/connection" data-settings="connection">连接</a>
-          <a href="#settings/devices" data-settings="devices">远程设备</a>
-          <a href="#settings/sync" data-settings="sync">Bot 同步</a>
+          <a href="#settings" data-settings="general"><svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#settings"/></svg><span>常规</span></a>
+          <a href="#settings/connection" data-settings="connection"><svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#terminal"/></svg><span>连接</span></a>
+          <a href="#settings/devices" data-settings="devices"><svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#conversation"/></svg><span>远程设备</span></a>
+          <a href="#settings/sync" data-settings="sync"><svg class="workspace-icon" aria-hidden="true"><use href="./icons.svg#refresh"/></svg><span>Bot 同步</span></a>
         </nav>
         <div id="settings-general">
+        <section class="settings-section" hidden>
+          <header class="computer-heading"><h2>切换电脑</h2>
+            <button id="computer-activity" class="compact" type="button" hidden>查看任务概览</button>
+          </header>
+          <div class="computer-list" id="computer-list"></div>
+        </section>
         <section class="settings-section">
           <header><h2>外观</h2><p>应用于工作台和 Codex 会话。</p></header>
+          <label class="field"><span>界面语言</span><select data-language-picker>
+            <option value="zh-CN" lang="zh-CN">简体中文</option><option value="en" lang="en">English</option>
+          </select></label>
           <label class="field"><span>主题</span><select id="appearance">
             <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option>
+          </select></label>
+          <label class="field"><span>字号</span><select id="font-size">
+            <option value="small">小</option><option value="medium">标准</option><option value="large">大</option><option value="xlarge">特大</option>
           </select></label>
         </section>
         <section id="startup-settings" class="settings-section" aria-labelledby="startup-heading" hidden>
@@ -235,8 +254,8 @@
   <main id="gate" class="gate">
     <div class="gate-card">
       <img class="pg-gate-logo" src="./pip.png" width="88" height="88" alt="">
-      <p class="pg-eyebrow">PIP WORKSPACE</p>
       <h1 id="gate-title">连接工作台</h1>
+      <select data-language-picker aria-label="界面语言"><option value="zh-CN">简体中文</option><option value="en">English</option></select>
       <p id="gate-description">正在连接本机服务…</p>
       <form id="pair" hidden>
         <label for="pin">配对码</label>
@@ -244,6 +263,10 @@
         <button class="primary" type="submit">连接设备</button>
       </form>
       <button type="button" id="reconnect" hidden>重新连接</button>
+      <section class="gate-switch" hidden>
+        <h2>切换电脑</h2>
+        <div class="computer-list" id="gate-computers"></div>
+      </section>
       <p class="error" id="gate-error" role="alert"></p>
     </div>
   </main>

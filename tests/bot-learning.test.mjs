@@ -75,6 +75,7 @@ test('direct Bot conversation learns once, survives restart and is injected only
   const original = { instructions: '请使用简体中文。', skills: ['drawing'], newTurnOnly: true };
   const prepared = await learning.prepare('art-a', '继续绘制角色。', original);
   assert.match(prepared.instructions, /角色采用蓝色配色/);
+  assert.doesNotMatch(prepared.instructions, /"type":"work"/);
   assert.match(prepared.instructions, /请使用简体中文/);
   assert.match(prepared.instructions, /drawing/);
   assert.match(prepared.instructions, /Pip 长期记忆协议/);

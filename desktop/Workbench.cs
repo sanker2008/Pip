@@ -40,7 +40,7 @@ internal sealed class Workbench : Form
         status.Dock = DockStyle.Fill;
         status.ForeColor = Color.FromArgb(16, 35, 62);
         status.TextAlign = ContentAlignment.MiddleCenter;
-        status.Text = "正在启动工作台…";
+        status.Text = UiLanguage.Text("正在启动工作台…");
         status.Font = new Font("Microsoft YaHei UI", 11);
         content.Controls.Add(web);
         content.Controls.Add(status);
@@ -55,7 +55,8 @@ internal sealed class Workbench : Form
         var core = web.CoreWebView2;
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
-        core.Settings.UserAgent += " PipDesktop/1.0";
+        string desktopAgent = core.Settings.UserAgent + " PipDesktop/1.0";
+        core.Settings.UserAgent = desktopAgent + (UiLanguage.IsEnglish ? " PipLocale/en" : "");
         core.NavigationStarting += (s, e) => {
             if (!SameOrigin(e.Uri)) { e.Cancel = true; if (e.IsUserInitiated) External(e.Uri); return; }
             var path = new Uri(e.Uri).PathAndQuery;
@@ -73,11 +74,23 @@ internal sealed class Workbench : Form
             if (SameOrigin(e.Uri)) core.Navigate(e.Uri); else External(e.Uri);
         };
         core.DownloadStarting += StartDownload;
-        core.NavigationCompleted += (s,e) => {
-            if (e.IsSuccess) { status.Visible = false; return; }
+        core.NavigationCompleted += async (s,e) => {
+            if (e.IsSuccess) {
+                status.Visible = false;
+                if (SameOrigin(core.Source)) {
+                    try {
+                        var preference = await core.ExecuteScriptAsync("localStorage.getItem('pip.language')");
+                        if (!IsDisposed && (preference == "\"en\"" || preference == "\"zh-CN\"")) {
+                            UiLanguage.Select(preference == "\"en\"");
+                            core.Settings.UserAgent = desktopAgent + (UiLanguage.IsEnglish ? " PipLocale/en" : "");
+                        }
+                    } catch (InvalidOperationException) { /* Window closed during navigation. */ }
+                }
+                return;
+            }
             if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
             status.Visible = true;
-            status.Text = "工作台未连接。请在系统托盘中右键点击 Pip，选择「重新连接工作台」。";
+            status.Text = UiLanguage.Text("工作台未连接。请在系统托盘中右键点击 Pip，选择「重新连接工作台」。");
             failed = true;
         };
     }
@@ -109,7 +122,7 @@ internal sealed class Workbench : Form
             catch (Exception error)
             {
                 e.Cancel = true;
-                MessageBox.Show(this, error.Message, "无法保存下载");
+                MessageBox.Show(this, error.Message, UiLanguage.Text("无法保存下载"));
             }
             finally { saveDialogs.Release(); }
         }
@@ -129,14 +142,14 @@ internal sealed class Workbench : Form
                 if (state == CoreWebView2DownloadState.Completed)
                 {
                     string alternate = target.Save();
-                    if (alternate != null && !IsDisposed) MessageBox.Show(this, "下载已另存为：\r\n" + alternate, "目标文件已变化");
+                    if (alternate != null && !IsDisposed) MessageBox.Show(this, UiLanguage.Text("下载已另存为：\r\n") + alternate, UiLanguage.Text("目标文件已变化"));
                 }
                 else if (reason != CoreWebView2DownloadInterruptReason.UserCanceled && !IsDisposed)
-                    MessageBox.Show(this, "下载中断（" + reason + "）。", "下载失败");
+                    MessageBox.Show(this, UiLanguage.Text("下载中断（") + reason + "）。", UiLanguage.Text("下载失败"));
             }
             catch (Exception error)
             {
-                if (!IsDisposed) MessageBox.Show(this, error.Message, "保存失败");
+                if (!IsDisposed) MessageBox.Show(this, error.Message, UiLanguage.Text("保存失败"));
             }
             finally { target.Discard(); }
         };
@@ -167,7 +180,7 @@ internal sealed class Workbench : Form
         try
         {
             using (var dialog = new OpenFileDialog {
-                Title = "选择 Codex 可执行文件", Filter = "Codex (codex.exe)|codex.exe", CheckFileExists = true
+                Title = UiLanguage.Text("选择 Codex 可执行文件"), Filter = "Codex (codex.exe)|codex.exe", CheckFileExists = true
             })
             {
                 string bin = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenAI", "Codex", "bin");
@@ -191,7 +204,17 @@ internal sealed class Workbench : Form
 
     internal void ShowSettings(string section)
     {
-        pendingPage = "#settings/" + section;
+        ShowPage("#settings/" + section);
+    }
+
+    internal void ShowRuns(string id)
+    {
+        ShowPage(id == null ? "#runs" : "#runs/" + id);
+    }
+
+    private void ShowPage(string page)
+    {
+        pendingPage = page;
         if (address == null || web.CoreWebView2 == null || status.Visible || applyingConnection) return;
         web.CoreWebView2.Navigate(address + pendingPage);
         pendingPage = "";
@@ -219,7 +242,7 @@ internal sealed class Workbench : Form
             applyingConnection = false;
             address = null;
             failed = false;
-            UpdateService(target, "正在重新连接…");
+            UpdateService(target, UiLanguage.Text("正在重新连接…"));
         }
         catch (Exception error)
         {
@@ -239,7 +262,7 @@ internal sealed class Workbench : Form
         {
             if (address != null) generation++;
             failed = false; address = null;
-            status.Text = reason ?? "正在连接工作台…";
+            status.Text = reason ?? UiLanguage.Text("正在连接工作台…");
             status.Visible = true;
             return;
         }
@@ -252,7 +275,7 @@ internal sealed class Workbench : Form
             await initialize;
             var value = await session();
             if (IsDisposed || generation != attempt) return;
-            if (!Regex.IsMatch(value, @"\A[a-f0-9]{64}\z")) throw new InvalidOperationException("本机会话无效。");
+            if (!Regex.IsMatch(value, @"\A[a-f0-9]{64}\z")) throw new InvalidOperationException(UiLanguage.Text("本机会话无效。"));
             var cookie = web.CoreWebView2.CookieManager.CreateCookie("pip_session", value, new Uri(target).Host, "/");
             cookie.IsHttpOnly = true;
             cookie.IsSecure = false;
@@ -267,7 +290,7 @@ internal sealed class Workbench : Form
             if (IsDisposed || generation != attempt) return;
             failed = true;
             status.Visible = true;
-            status.Text = "无法打开工作台。请检查 WebView2 Runtime 和连接设置，再从 Pip 托盘菜单重新连接。\r\n" + err.Message;
+            status.Text = UiLanguage.Text("无法打开工作台。请检查 WebView2 Runtime 和连接设置，再从 Pip 托盘菜单重新连接。\r\n") + err.Message;
         }
     }
 }

@@ -17,6 +17,8 @@ npm run desktop:mac
 
 ## Windows
 
+右键 Pip 托盘图标，勾选「任务提醒」（默认关闭）。托盘程序和本机后台运行时，即使工作台窗口已隐藏，也可接收任务完成、失败和等待授权的 Windows 通知。单条点击进入运行详情，多条同时到达时打开运行列表。通知不展示任务正文、文件路径或授权内容。开启前的提醒不会补发。系统勿扰模式可能隐藏弹窗；此功能不向手机推送。
+
 支持 Windows x64、.NET Framework 4.8 和 Microsoft Edge WebView2 Evergreen Runtime。开发机还需要 Node.js 22 及以上。在 PowerShell 的项目目录运行：
 
 ```powershell

@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.VisualBasic.ApplicationServices;
+using Microsoft.Win32;
 
 internal static class Program
 {
@@ -107,7 +108,7 @@ internal sealed partial class ControlPanel : Form
         this.useGlass = useGlass;
         this.project = project;
         runtime = Path.Combine(project, ".runtime");
-        Text = "Pip · 连接设置";
+        Text = UiLanguage.Text("Pip · 连接设置");
         Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Icon = appIcon ?? SystemIcons.Application;
         StartPosition = FormStartPosition.CenterScreen;
@@ -133,17 +134,17 @@ internal sealed partial class ControlPanel : Form
         Controls.Add(brandMark);
         Label title = AddLabel(this, "Pip", 60, 22, 138, 44);
         title.Font = new Font("Segoe UI", 16F, FontStyle.Bold);
-        status = AddLabel(this, "正在检查", 22, 423, 132, 28);
+        status = AddLabel(this, UiLanguage.Text("正在检查"), 22, 423, 132, 28);
         status.Font = new Font(Font.FontFamily, 9F);
 
         var shell = new Panel { BackColor = Color.White };
         shell.SetBounds(202, 10, 518, 470);
         Round(shell, 26);
         Controls.Add(shell);
-        Label heading = AddLabel(shell, "局域网", 23, 13, 270, 42);
+        Label heading = AddLabel(shell, UiLanguage.Text("局域网"), 23, 13, 270, 42);
         heading.Font = new Font(Font.FontFamily, 20F, FontStyle.Bold);
         computerName = AddLabel(shell, "", 304, 10, 190, 42, ContentAlignment.MiddleRight);
-        computerName.AccessibleName = "本机显示名称";
+        computerName.AccessibleName = UiLanguage.Text("本机显示名称");
         computerName.UseMnemonic = false;
         computerName.AutoEllipsis = true;
         computerName.ForeColor = Muted;
@@ -153,7 +154,7 @@ internal sealed partial class ControlPanel : Form
         var settings = new Panel();
         new RemotePages(remote, settings, runtime, name => computerName.Text = name);
         Panel[] pages = { lan, remote, settings };
-        string[] names = { "局域网", "远程访问", "连接设置" };
+        string[] names = { UiLanguage.Text("局域网"), UiLanguage.Text("远程访问"), UiLanguage.Text("连接设置") };
         string[] icons = { "wifi", "world", "settings" };
         navigation = new RadioButton[pages.Length];
         for (int i = 0; i < pages.Length; i++)
@@ -194,68 +195,68 @@ internal sealed partial class ControlPanel : Form
         Round(card, 18);
         lan.Controls.Add(card);
         qr = new PictureBox { SizeMode = PictureBoxSizeMode.CenterImage, BackColor = Color.White,
-            AccessibleName = "手机访问二维码" };
+            AccessibleName = UiLanguage.Text("手机访问二维码") };
         qr.SetBounds(4, 6, 192, 192);
         Round(qr, 16);
         card.Controls.Add(qr);
-        placeholder = AddLabel(card, "启动后显示二维码", 17, 33, 164, 140, ContentAlignment.MiddleCenter);
+        placeholder = AddLabel(card, UiLanguage.Text("启动后显示二维码"), 17, 33, 164, 140, ContentAlignment.MiddleCenter);
         placeholder.BackColor = Paper;
         placeholder.ForeColor = Muted;
         Round(placeholder, 14);
         placeholder.BringToFront();
-        var scanTitle = AddLabel(card, "扫码连接", 208, 17, 238, 32);
+        var scanTitle = AddLabel(card, UiLanguage.Text("扫码连接"), 208, 17, 238, 32);
         scanTitle.Font = new Font(Font.FontFamily, 14F, FontStyle.Bold);
-        AddLabel(card, "手机和电脑需连接同一局域网", 208, 52, 244, 21).ForeColor = Muted;
-        AddLabel(card, "网页配对码", 208, 91, 235, 19).ForeColor = Muted;
+        AddLabel(card, UiLanguage.Text("手机和电脑需连接同一局域网"), 208, 52, 244, 21).ForeColor = Muted;
+        AddLabel(card, UiLanguage.Text("网页配对码"), 208, 91, 235, 19).ForeColor = Muted;
         pin = AddLabel(card, "—", 205, 108, 253, 43);
         pin.Font = new Font("Consolas", 23F, FontStyle.Bold);
-        pin.AccessibleName = "网页配对码";
-        refreshPin = AddButton(card, "刷新配对码", 206, 156, 104, 30, AccentSoft, Accent);
+        pin.AccessibleName = UiLanguage.Text("网页配对码");
+        refreshPin = AddButton(card, UiLanguage.Text("刷新配对码"), 206, 156, 104, 30, AccentSoft, Accent);
         refreshPin.Click += (sender, args) => RefreshPairingCode();
 
         var network = new Panel { BackColor = Color.White };
         network.SetBounds(0, 214, 470, 78);
         Round(network, 15);
         lan.Controls.Add(network);
-        AddLabel(network, "局域网网卡", 15, 6, 84, 28).ForeColor = Muted;
+        AddLabel(network, UiLanguage.Text("局域网网卡"), 15, 6, 84, 28).ForeColor = Muted;
         adapters = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
-            AccessibleName = "局域网网卡", BackColor = Color.White };
+            AccessibleName = UiLanguage.Text("局域网网卡"), BackColor = Color.White };
         adapters.SetBounds(107, 7, 225, 29);
         network.Controls.Add(adapters);
         activeAdapter = AddLabel(network, "", 107, 5, 226, 30);
         activeAdapter.AutoEllipsis = true;
         activeAdapter.Visible = false;
-        toggle = AddButton(network, "启动服务", 347, 7, 108, 29, Accent, Color.White);
+        toggle = AddButton(network, UiLanguage.Text("启动服务"), 347, 7, 108, 29, Accent, Color.White);
         toggle.Click += (sender, args) => ToggleService();
 
         address = new LinkLabel {
             Font = new Font("Consolas", 10F), LinkColor = Accent, ActiveLinkColor = Ink,
             LinkBehavior = LinkBehavior.HoverUnderline, BackColor = Color.Transparent,
-            TextAlign = ContentAlignment.MiddleLeft, AccessibleName = "打开聊天网页",
+            TextAlign = ContentAlignment.MiddleLeft, AccessibleName = UiLanguage.Text("打开聊天网页"),
         };
-        AddLabel(network, "网页地址", 15, 42, 84, 28).ForeColor = Muted;
+        AddLabel(network, UiLanguage.Text("网页地址"), 15, 42, 84, 28).ForeColor = Muted;
         address.SetBounds(107, 42, 235, 28);
         address.LinkClicked += (sender, args) => OpenAddress();
         network.Controls.Add(address);
-        copy = AddButton(network, "复制地址", 347, 42, 108, 29, CopySoft, Muted);
+        copy = AddButton(network, UiLanguage.Text("复制地址"), 347, 42, 108, 29, CopySoft, Muted);
         copy.Click += (sender, args) => CopyAddress();
 
-        desktopStatus = AddLabel(lan, "共享 Codex 未连接", 3, 309, 168, 34);
-        restartCodex = AddButton(lan, "重启 Codex", 179, 310, 116, 34, CopySoft, Ink);
-        restartCodex.AccessibleDescription = "重启服务并重新打开共享 Codex。请等任务结束后使用。";
+        desktopStatus = AddLabel(lan, UiLanguage.Text("共享 Codex 未连接"), 3, 309, 168, 34);
+        restartCodex = AddButton(lan, UiLanguage.Text("重启 Codex"), 179, 310, 116, 34, CopySoft, Ink);
+        restartCodex.AccessibleDescription = UiLanguage.Text("重启服务并重新打开共享 Codex。请等任务结束后使用。");
         restartCodex.Click += (sender, args) => OpenSharedDesktop(true);
-        launchDesktop = AddButton(lan, "打开共享 Codex", 304, 310, 166, 34, Accent, Color.White);
+        launchDesktop = AddButton(lan, UiLanguage.Text("打开共享 Codex"), 304, 310, 166, 34, Accent, Color.White);
         launchDesktop.Click += (sender, args) => OpenSharedDesktop();
         hint = AddLabel(lan, "", 3, 348, 464, 44);
         hint.Font = new Font(Font.FontFamily, 9F);
-        connection = AddLabel(this, "检测连接中", 22, 451, 163, 22);
+        connection = AddLabel(this, UiLanguage.Text("检测连接中"), 22, 451, 163, 22);
         connection.Font = new Font(Font.FontFamily, 9F);
-        connection.AccessibleName = "浏览器连接状态";
+        connection.AccessibleName = UiLanguage.Text("浏览器连接状态");
 
         timer = new Timer { Interval = 750 };
         timer.Tick += (sender, args) => RefreshStatus();
         navigation[0].Click += (sender, args) => RestorePanel();
-        var home = AddButton(this, "打开工作台", 23, 366, 151, 36, Accent, Color.White);
+        var home = AddButton(this, UiLanguage.Text("打开工作台"), 23, 366, 151, 36, Accent, Color.White);
         home.Click += (sender, args) => OpenWorkbench();
         if (!useGlass && !startInTray) { Opacity = 0; ShowInTaskbar = false; }
         if (startInTray) { ShowInTaskbar = false; WindowState = FormWindowState.Minimized; }
@@ -269,13 +270,46 @@ internal sealed partial class ControlPanel : Form
         var tray = new NotifyIcon { Icon = Icon, Text = "Pip", ContextMenuStrip = trayMenu, Visible = true };
         bool exiting = false;
         tray.DoubleClick += (sender, args) => OpenWorkbench();
-        trayMenu.Items.Add("打开工作台", null, (sender, args) => OpenWorkbench());
-        trayMenu.Items.Add("连接设置", null, (sender, args) => OpenWorkbenchSettings());
-        trayMenu.Items.Add("重新连接工作台", null, (sender, args) => {
+        trayMenu.Items.Add(UiLanguage.Text("打开工作台"), null, (sender, args) => OpenWorkbench());
+        trayMenu.Items.Add(UiLanguage.Text("连接设置"), null, (sender, args) => OpenWorkbenchSettings());
+        trayMenu.Items.Add(UiLanguage.Text("重新连接工作台"), null, (sender, args) => {
             if (workbench != null && !workbench.IsDisposed) workbench.ResetConnection();
             OpenWorkbench();
         });
-        trayMenu.Items.Add("退出 Pip 界面", null, (sender, args) => { exiting = true; Close(); });
+        const string key = @"HKEY_CURRENT_USER\Software\Pip";
+        var alerts = new ToolStripMenuItem(UiLanguage.Text("任务提醒")) {
+            CheckOnClick = true, Checked = "1".Equals(Registry.GetValue(key, "RunAlerts", null))
+        };
+        var alertTimer = new Timer { Interval = 2000 };
+        var cursor = new RunAlertCursor(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        string alertId = null;
+        alerts.CheckedChanged += (sender, args) => {
+            Registry.SetValue(key, "RunAlerts", alerts.Checked ? "1" : "0");
+            cursor = new RunAlertCursor(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            alertTimer.Enabled = alerts.Checked;
+        };
+        alertTimer.Tick += (sender, args) => {
+            var fresh = cursor.Take(ReadSnapshot<RunAlertFeed>("run-alerts"));
+            if (fresh.Length == 0) return;
+            alertId = fresh.Length == 1 ? fresh[0].id : null;
+            var message = fresh.Length > 1 ? "多项任务有新进展" :
+                fresh[0].kind == "waiting" ? "任务等待授权" :
+                fresh[0].kind == "failed" ? "任务执行失败" : "任务已完成";
+            var warning = fresh.Any(item => item.kind != "completed");
+            tray.ShowBalloonTip(6000, "Pip", UiLanguage.Text(message), warning ? ToolTipIcon.Warning : ToolTipIcon.Info);
+        };
+        tray.BalloonTipClicked += (sender, args) => {
+            OpenWorkbench();
+            workbench.ShowRuns(alertId);
+        };
+        alertTimer.Enabled = alerts.Checked;
+        trayMenu.Items.Add(alerts);
+        trayMenu.Items.Add(UiLanguage.Text("退出 Pip 界面"), null, (sender, args) => { exiting = true; Close(); });
+        trayMenu.Opening += (sender, args) => {
+            string[] captions = { "打开工作台", "连接设置", "重新连接工作台", "任务提醒", "退出 Pip 界面" };
+            for (int i = 0; i < captions.Length; i++) trayMenu.Items[i].Text = UiLanguage.Text(captions[i]);
+        };
+        BindInterfaceCaptions(this);
         FormClosing += (sender, args) =>
         {
             if (exiting || args.CloseReason != CloseReason.UserClosing) return;
@@ -287,6 +321,7 @@ internal sealed partial class ControlPanel : Form
         {
             CloseGlass();
             if (workbench != null) workbench.Close();
+            alertTimer.Dispose();
             tray.Visible = false;
             tray.Dispose();
             trayMenu.Dispose();
@@ -295,6 +330,13 @@ internal sealed partial class ControlPanel : Form
             brandMark.Image.Dispose();
             if (appIcon != null) appIcon.Dispose();
         };
+    }
+
+    private void BindInterfaceCaptions(Control control)
+    {
+        if (control == computerName || control == pin || control == activeAdapter) return;
+        UiLanguage.BindCaption(control);
+        foreach (Control child in control.Controls) BindInterfaceCaptions(child);
     }
 
     private static void PaintGlass(object sender, PaintEventArgs e)
@@ -381,7 +423,7 @@ internal sealed partial class ControlPanel : Form
                 string error = process.StandardError.ReadToEnd().Trim();
                 process.WaitForExit();
                 if (process.ExitCode != 0) throw new InvalidOperationException(
-                    (command == "apply-web" || command == "enable-lan") && error.Length > 0 ? error : "请检查 Pip 后台服务。");
+                    (command == "apply-web" || command == "enable-lan") && error.Length > 0 ? error : UiLanguage.Text("请检查 Pip 后台服务。"));
                 return result;
             }
         });
@@ -531,7 +573,7 @@ internal sealed partial class ControlPanel : Form
     {
         Adapter[] choices = FindAdapters().OrderByDescending(choice => choice.HasGateway &&
             !Regex.IsMatch(choice.Name, "tun|vpn|virtual", RegexOptions.IgnoreCase)).ThenByDescending(choice => choice.HasGateway)
-            .Concat(new[] { new Adapter { Name = "仅本机和远程", Address = IPAddress.Loopback } }).ToArray();
+            .Concat(new[] { new Adapter { Name = UiLanguage.Text("仅本机和远程"), Address = IPAddress.Loopback } }).ToArray();
         adapters.Items.Clear();
         adapters.Items.AddRange(choices);
         int index = Array.FindIndex(choices, choice => choice.Address.Equals(preferred));
@@ -668,8 +710,8 @@ internal sealed partial class ControlPanel : Form
             catch (IOException) { }
             catch (ArgumentException) { }
         }
-        connection.Text = running == null ? "未连接浏览器" :
-            !online.HasValue ? "检测连接中" : online.Value == 0 ? "未连接浏览器" : online.Value + " 个浏览器在线";
+        connection.Text = running == null ? UiLanguage.Text("未连接浏览器") :
+            !online.HasValue ? UiLanguage.Text("检测连接中") : online.Value == 0 ? UiLanguage.Text("未连接浏览器") : online.Value + UiLanguage.Text(" 个浏览器在线");
 
         connection.ForeColor = online > 0 ? Online : Muted;
     }
@@ -703,7 +745,7 @@ internal sealed partial class ControlPanel : Form
         }
         else if (action != null && action != "restart" && DateTime.UtcNow >= deadline)
         {
-            problem = action == "start" ? "Pip 后台启动超时。请从托盘菜单选择「重新连接工作台」重试。" : "服务未停止，请再试一次。";
+            problem = action == "start" ? UiLanguage.Text("Pip 后台启动超时。请从托盘菜单选择「重新连接工作台」重试。") : UiLanguage.Text("服务未停止，请再试一次。");
             action = null;
         }
 
@@ -716,9 +758,9 @@ internal sealed partial class ControlPanel : Form
         activeAdapter.Visible = serviceEnabled;
         activeAdapter.Text = Convert.ToString(adapters.SelectedItem);
         toggle.Enabled = action == null && (serviceEnabled || adapters.SelectedItem != null);
-        toggle.Text = serviceEnabled ? "停止服务" : "启动服务";
-        status.Text = action == "restart" ? "正在重启" : action == "start" ? "正在启动" : action == "stop" ? "正在停止" :
-            running != null ? "运行中" : serviceEnabled ? "正在恢复" : "服务已停止";
+        toggle.Text = serviceEnabled ? UiLanguage.Text("停止服务") : UiLanguage.Text("启动服务");
+        status.Text = action == "restart" ? UiLanguage.Text("正在重启") : action == "start" ? UiLanguage.Text("正在启动") : action == "stop" ? UiLanguage.Text("正在停止") :
+            running != null ? UiLanguage.Text("运行中") : serviceEnabled ? UiLanguage.Text("正在恢复") : UiLanguage.Text("服务已停止");
         status.Text = "●  " + status.Text;
         status.ForeColor = running != null ? Online : Muted;
         toggle.BackColor = serviceEnabled ? StopSoft : Accent;
@@ -728,20 +770,20 @@ internal sealed partial class ControlPanel : Form
         refreshPin.Enabled = running != null && action == null && !pairingRefreshing && desktop != null &&
             PairingRefreshUrl.IsMatch(desktop.pairingRefreshUrl ?? "");
         bool shared = desktop != null && desktop.desktop > 0;
-        desktopStatus.Text = shared ? "共享 Codex 已连接" :
-            desktopStarting ? "正在打开共享 Codex…" : "共享 Codex 未连接";
+        desktopStatus.Text = shared ? UiLanguage.Text("共享 Codex 已连接") :
+            desktopStarting ? UiLanguage.Text("正在打开共享 Codex…") : UiLanguage.Text("共享 Codex 未连接");
         desktopStatus.ForeColor = shared ? Online : Muted;
         launchDesktop.Enabled = desktop != null && !shared && !desktopStarting && action == null;
         restartCodex.Enabled = web != null && adapters.SelectedItem != null && !desktopStarting && action == null;
         hint.ForeColor = problem == null ? Muted : Error;
-        hint.Text = problem ?? (action == "restart" ? "正在重启服务并重新连接共享 Codex。" :
-            shared ? (web == null ? "停止服务也会断开共享 Codex。" : "网页服务停止后，共享 Codex 仍可使用。") :
-            running != null ? "原来的 Codex 已打开时，点「重启 Codex」切换到共享模式。" :
-            adapters.Items.Count == 0 ? "连接 Wi-Fi 或网线后重新打开控制面板。" : "选好网卡后启动服务。");
+        hint.Text = problem ?? (action == "restart" ? UiLanguage.Text("正在重启服务并重新连接共享 Codex。") :
+            shared ? (web == null ? UiLanguage.Text("停止服务也会断开共享 Codex。") : UiLanguage.Text("网页服务停止后，共享 Codex 仍可使用。")) :
+            running != null ? UiLanguage.Text("原来的 Codex 已打开时，点「重启 Codex」切换到共享模式。") :
+            adapters.Items.Count == 0 ? UiLanguage.Text("连接 Wi-Fi 或网线后重新打开控制面板。") : UiLanguage.Text("选好网卡后启动服务。"));
         if (workbench != null && workbench.Visible)
         {
-            string loading = action == "restart" ? "正在重启 Pip 后台…" : action == "stop" ? "正在停止 Pip 后台…" :
-                action == "start" || !serviceEnabled ? "正在启动工作台…" : "正在连接工作台…";
+            string loading = action == "restart" ? UiLanguage.Text("正在重启 Pip 后台…") : action == "stop" ? UiLanguage.Text("正在停止 Pip 后台…") :
+                action == "start" || !serviceEnabled ? UiLanguage.Text("正在启动工作台…") : UiLanguage.Text("正在连接工作台…");
             workbench.UpdateService(currentUrl, problem ?? loading);
         }
         SendGlassState();
@@ -766,10 +808,10 @@ internal sealed partial class ControlPanel : Form
             using (var response = (HttpWebResponse)await Task.Run(() => request.GetResponse()))
             {
                 if (response.StatusCode != HttpStatusCode.NoContent)
-                    throw new WebException("未能刷新配对码。");
+                    throw new WebException(UiLanguage.Text("未能刷新配对码。"));
             }
         }
-        catch (WebException) { problem = "配对码刷新失败，请确认服务正在运行。"; }
+        catch (WebException) { problem = UiLanguage.Text("配对码刷新失败，请确认服务正在运行。"); }
         finally
         {
             pairingRefreshing = false;
@@ -800,14 +842,14 @@ internal sealed partial class ControlPanel : Form
                     case 0:
                     case 22:
                         break;
-                    case 20: problem = "共享后端还未就绪，请确认服务正在运行。"; break;
-                    case 21: problem = "Codex 已在运行，点「重启 Codex」即可切换到共享模式。"; break;
-                    case 23: problem = "找不到已安装的 Codex 桌面应用。"; break;
-                    case 24: problem = "共享 Codex 未能退出，请完全关闭后重试。"; break;
-                    case 25: problem = "服务已重启，共享 Codex 还未连接。"; break;
-                    case 26: problem = "服务重启失败，请检查网卡和端口。"; break;
-                    case 27: problem = "Windows 无法启动 Codex 桌面应用，请检查应用安装和启动别名。"; break;
-                    default: problem = "未能打开共享 Codex，请再试一次。"; break;
+                    case 20: problem = UiLanguage.Text("共享后端还未就绪，请确认服务正在运行。"); break;
+                    case 21: problem = UiLanguage.Text("Codex 已在运行，点「重启 Codex」即可切换到共享模式。"); break;
+                    case 23: problem = UiLanguage.Text("找不到已安装的 Codex 桌面应用。"); break;
+                    case 24: problem = UiLanguage.Text("共享 Codex 未能退出，请完全关闭后重试。"); break;
+                    case 25: problem = UiLanguage.Text("服务已重启，共享 Codex 还未连接。"); break;
+                    case 26: problem = UiLanguage.Text("服务重启失败，请检查网卡和端口。"); break;
+                    case 27: problem = UiLanguage.Text("Windows 无法启动 Codex 桌面应用，请检查应用安装和启动别名。"); break;
+                    default: problem = UiLanguage.Text("未能打开共享 Codex，请再试一次。"); break;
                 }
             }
         }
@@ -825,11 +867,11 @@ internal sealed partial class ControlPanel : Form
         if (currentUrl == url) return;
         currentUrl = url;
         address.Text = url ?? "";
-        copy.Text = "复制地址";
+        copy.Text = UiLanguage.Text("复制地址");
         Image previous = qr.Image;
         qr.Image = null;
         if (previous != null) previous.Dispose();
-        placeholder.Text = "启动后显示二维码";
+        placeholder.Text = UiLanguage.Text("启动后显示二维码");
         placeholder.Visible = url == null;
         if (url == null) return;
 
@@ -849,7 +891,7 @@ internal sealed partial class ControlPanel : Form
         }
         catch (Exception)
         {
-            placeholder.Text = "二维码暂不可用，可复制下方地址。";
+            placeholder.Text = UiLanguage.Text("二维码暂不可用，可复制下方地址。");
             placeholder.Visible = true;
         }
     }
@@ -873,7 +915,7 @@ internal sealed partial class ControlPanel : Form
         RefreshAdapters(choice == null ? null : choice.Address);
         Adapter refreshed = adapters.SelectedItem as Adapter;
         if (choice == null || refreshed == null || !refreshed.Address.Equals(choice.Address))
-            throw new InvalidOperationException("网卡地址已变化，请重新选择。");
+            throw new InvalidOperationException(UiLanguage.Text("网卡地址已变化，请重新选择。"));
         return refreshed.Address;
     }
 
@@ -910,7 +952,7 @@ internal sealed partial class ControlPanel : Form
     private void CopyAddress()
     {
         if (currentUrl == null) return;
-        try { Clipboard.SetText(currentUrl); copy.Text = "已复制"; }
+        try { Clipboard.SetText(currentUrl); copy.Text = UiLanguage.Text("已复制"); }
         catch (Exception error) { problem = error.Message; RefreshStatus(); }
     }
 }

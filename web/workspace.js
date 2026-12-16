@@ -1,10 +1,11 @@
+import { t } from './i18n.js';
 const primaryPages = [
-  ['team', './#team', 'robot', '工作台'],
-  ['runs', './#runs', 'terminal', '运行记录'],
+  ['team', './#team', 'robot', t('工作台')],
+  ['runs', './#runs', 'terminal', t('运行记录')],
 ];
 const utilityPages = [
-  ['chat', './chat', 'conversation', '底层会话'],
-  ['settings', './#settings', 'settings', '设置'],
+  ['chat', './chat', 'conversation', t('底层会话')],
+  ['settings', './#settings', 'settings', t('设置')],
 ];
 
 export function icon(name) {
@@ -18,7 +19,7 @@ export function insertSwarmCommand(input) {
   const bareCommand = draft.trimStart() === '/swarm';
   const prefix = bareCommand ? ' ' : '/swarm ';
   if (input.maxLength >= 0 && draft.length + prefix.length > input.maxLength) {
-    input.setCustomValidity('请缩短消息，为 /swarm 留出空间。');
+    input.setCustomValidity(t('请缩短消息，为 /swarm 留出空间。'));
     input.reportValidity();
     input.setCustomValidity('');
     return;
@@ -36,14 +37,12 @@ export function workspaceNav(active) {
     icon(glyph) + '<span>' + title + '</span></a>';
   rail.innerHTML = '<a class="workspace-brand" href="./"><img class="pg-brand-logo" src="./pip.png" width="44" height="44" alt="">' +
     '<span class="workspace-brand-copy"><span class="workspace-brand-name">Pip<small id="workbench-version" hidden></small></span>' +
-    '<span class="workspace-brand-subtitle">Bot 工作空间</span></span></a>' +
-    '<p class="workspace-caption" aria-hidden="true">WORKSPACE</p>' +
-    '<nav class="workspace-pages" aria-label="Pip 工作台">' +
+    `<span class="workspace-brand-subtitle">${t('Bot 工作空间')}</span></span></a>` +
+    `<nav class="workspace-pages" aria-label="${t('Pip 工作台')}">` +
     primaryPages.map(item => link(item)).join('') +
-    '<div class="workspace-utility">' +
-    utilityPages.map(item => link(item, item[0] === 'chat' ? 'workspace-utility-link' : '')).join('') +
-    '</div></nav>' +
-    '<div class="workspace-connection"><i aria-hidden="true"></i><span id="workspace-device">本机服务</span></div>';
+    utilityPages.map(link).join('') +
+    '</nav>' +
+    `<div class="workspace-connection"><i aria-hidden="true"></i><span id="workspace-device">${t('本机服务')}</span></div>`;
   setWorkspacePage(active);
 }
 

@@ -38,8 +38,11 @@ async function checkSceneAssets(get) {
   const images = ['cave-room', 'workbench', ...Array.from({ length: 32 }, (_, index) => 'monster-' + String(index + 1).padStart(2, '0'))];
   for (const [path, type] of [
     ['liquid.webp', 'image/webp'],
+    ['fonts/geist-latin.woff2', 'font/woff2'],
     ['cave-workbench.css', 'text/css'],
     ['scene-assets.js', 'text/javascript'],
+    ['avatar-catalog.js', 'text/javascript'],
+    ['computers.js', 'text/javascript'],
     ...images.map(name => ['scene/' + name + '.webp', 'image/webp']),
   ]) {
     const response = await get(path);
@@ -153,7 +156,8 @@ async function makeDevice(id) {
   assert.equal(monsterWorkbench.status,200);
   assert.match(monsterWorkbench.headers.get('content-type'),/^text\/javascript\b/);
   assert.equal(await monsterWorkbench.text(),await readFile(new URL('../web/monster-workbench.js',import.meta.url),'utf8'));
-  for (const name of ['bot-memory.js', 'memory-protocol.mjs', 'reasoning-effort.js']) {
+  assert.equal((await (await get('en.json')).json())['工作台'], 'Workbench');
+  for (const name of ['i18n.js', 'bot-memory.js', 'memory-protocol.mjs', 'reasoning-effort.js']) {
     const asset = await get(name);
     assert.equal(asset.status, 200);
     assert.match(asset.headers.get('content-type'), /^text\/javascript\b/);
@@ -255,7 +259,9 @@ try {
     assert.equal(monsterModule.status,200);
     assert.match(monsterModule.headers.get('content-type'),/^text\/javascript\b/);
     assert.equal(await monsterModule.text(),await readFile(new URL('../web/monster-workbench.js',import.meta.url),'utf8'));
-    for (const name of ['bot-memory.js', 'memory-protocol.mjs', 'reasoning-effort.js']) {
+    const catalog = await fetch('http://' + lan + ':' + port + '/en.json');
+    assert.equal((await catalog.json())['界面语言'], 'Interface language');
+    for (const name of ['i18n.js', 'bot-memory.js', 'memory-protocol.mjs', 'reasoning-effort.js']) {
       const asset = await fetch('http://' + lan + ':' + port + '/' + name);
       assert.equal(asset.status, 200);
       assert.match(asset.headers.get('content-type'), /^text\/javascript\b/);

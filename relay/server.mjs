@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { avatarPresets } from '../web/avatar-presets.js';
+import { avatarPaths } from '../web/avatar-catalog.js';
 import { readPairingInvite, setWebHeaders } from '../lib/access.mjs';
 
 const sockets = new Map();
@@ -34,6 +34,7 @@ for (const [name, file, type] of [
   ['workspace.css', 'web/workspace.css', 'text/css'],
   ['workspace.js', 'web/workspace.js', 'text/javascript'],
   ['pip.js', 'web/pip.js', 'text/javascript'],
+  ['computers.js', 'web/computers.js', 'text/javascript'],
   ['monster-workbench.js', 'web/monster-workbench.js', 'text/javascript'],
   ['scene-assets.js', 'web/scene-assets.js', 'text/javascript'],
   ...['cave-room', 'workbench', ...Array.from({ length: 32 }, (_, index) => 'monster-' + String(index + 1).padStart(2, '0'))]
@@ -41,17 +42,21 @@ for (const [name, file, type] of [
   ['pip-forms.js', 'web/pip-forms.js', 'text/javascript'],
   ['bot-memory.js', 'web/bot-memory.js', 'text/javascript'],
   ['avatar-presets.js', 'web/avatar-presets.js', 'text/javascript'],
-  ...avatarPresets.map(({path}) => [path, 'web/' + path, 'image/png']),
+  ['avatar-catalog.js', 'web/avatar-catalog.js', 'text/javascript'],
+  ...avatarPaths.map(path => [path, 'web/' + path, 'image/png']),
   ['pip-settings.js', 'web/pip-settings.js', 'text/javascript'],
   ['app.js', 'web/app.js', 'text/javascript'],
   ['reasoning-effort.js', 'web/reasoning-effort.js', 'text/javascript'],
   ['theme.js', 'web/theme.js', 'text/javascript'],
+  ['i18n.js', 'web/i18n.js', 'text/javascript'],
+  ['en.json', 'web/en.json', 'application/json'],
   ['message-markdown.mjs', 'web/message-markdown.mjs', 'text/javascript'],
   ['memory-protocol.mjs', 'web/memory-protocol.mjs', 'text/javascript'],
   ['styles.css', 'web/styles.css', 'text/css'],
   ['icons.svg', 'web/icons.svg', 'image/svg+xml'],
   ['pip.png', 'web/pip.png', 'image/png'],
   ['liquid.webp', 'web/liquid.webp', 'image/webp'],
+  ['fonts/geist-latin.woff2', 'web/fonts/geist-latin.woff2', 'font/woff2'],
   ['manifest.webmanifest', 'relay/manifest.webmanifest', 'application/manifest+json'],
   ['sw.js', 'relay/sw.js', 'text/javascript'],
   ['pwa-192.png', 'relay/pwa-192.png', 'image/png'],
@@ -212,7 +217,11 @@ const server = createServer({ requestTimeout: 30000 }, async (req, res) => {
     const [, id, path, query = ''] = match;
     if (req.method === 'GET' && assets.has(path)) {
       const [file, type] = assets.get(path);
-      return res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' }).end(file);
+      const binary = type.startsWith('image/') || type.startsWith('font/');
+      return res.writeHead(200, {
+        'Content-Type': binary ? type : type + '; charset=utf-8',
+        'Cache-Control': binary ? 'private, max-age=86400' : 'private, no-cache',
+      }).end(file);
     }
     const claim = path === 'claim' && req.method === 'POST';
     const complete = path === 'pair/complete' && req.method === 'POST';

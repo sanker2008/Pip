@@ -22,12 +22,12 @@ internal sealed partial class ControlPanel
             public long added { get; set; }
             public long? lastSeenAt { get; set; }
 
-            public string DisplayName { get { return String.IsNullOrEmpty(name) ? "手机 " + id.Substring(id.Length - 4) : name; } }
+            public string DisplayName { get { return String.IsNullOrEmpty(name) ? UiLanguage.Text("手机 ") + id.Substring(id.Length - 4) : name; } }
             public string LastSeenText
             {
-                get { return "最近连接  " + (lastSeenAt.HasValue ? LocalDate(lastSeenAt.Value) : "暂无记录"); }
+                get { return UiLanguage.Text("最近连接  ") + (lastSeenAt.HasValue ? LocalDate(lastSeenAt.Value) : UiLanguage.Text("暂无记录")); }
             }
-            public string PairedText { get { return "配对时间  " + LocalDate(added); } }
+            public string PairedText { get { return UiLanguage.Text("配对时间  ") + LocalDate(added); } }
             private static string LocalDate(long timestamp)
             {
                 return DateTimeOffset.FromUnixTimeMilliseconds(timestamp).ToLocalTime().ToString("yyyy/MM/dd HH:mm");
@@ -56,8 +56,8 @@ internal sealed partial class ControlPanel
         private readonly System.Threading.SemaphoreSlim requests = new System.Threading.SemaphoreSlim(1, 1);
         private readonly Timer poll = new Timer { Interval = 1500 };
         private readonly Panel remote;
-        private readonly PictureBox qr = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "远程配对二维码" };
-        private readonly Panel phones = new Panel { AutoScroll = true, BackColor = Color.White, AccessibleName = "已配对手机" };
+        private readonly PictureBox qr = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = UiLanguage.Text("远程配对二维码") };
+        private readonly Panel phones = new Panel { AutoScroll = true, BackColor = Color.White, AccessibleName = UiLanguage.Text("已配对手机") };
         private const int PhoneRowHeight = 50;
         private readonly Dictionary<string, Label> lastSeenLabels = new Dictionary<string, Label>();
         private Phone[] displayedPhones = new Phone[0];
@@ -87,54 +87,54 @@ internal sealed partial class ControlPanel
             this.runtime = runtime;
             this.remote = remote;
             Panel connectionCard = AddRemoteCard(remote, 0, 60);
-            status = AddSectionTitle(connectionCard, "正在检查服务…", 14, 8, 258);
+            status = AddSectionTitle(connectionCard, UiLanguage.Text("正在检查服务…"), 14, 8, 258);
             statusHint = AddLabel(connectionCard, "", 14, 31, 260, 22);
             statusHint.ForeColor = Muted;
-            toggle = AddButton(connectionCard, "开启远程访问", 294, 13, 128, 34, Online, Color.White);
+            toggle = AddButton(connectionCard, UiLanguage.Text("开启远程访问"), 294, 13, 128, 34, Online, Color.White);
             toggle.Click += async (sender, args) => await Update(state != null && state.enabled ? "/disable" : "/enable");
 
             pairing = AddRemoteCard(remote, 68, 76);
             pairIdle = new Panel { Dock = DockStyle.Fill };
             pairing.Controls.Add(pairIdle);
-            AddSectionTitle(pairIdle, "配对新手机", 14, 13, 260);
-            pairHint = AddLabel(pairIdle, "开启远程访问后可以配对手机。", 14, 37, 270, 26);
+            AddSectionTitle(pairIdle, UiLanguage.Text("配对新手机"), 14, 13, 260);
+            pairHint = AddLabel(pairIdle, UiLanguage.Text("开启远程访问后可以配对手机。"), 14, 37, 270, 26);
             pairHint.ForeColor = Muted;
-            invite = AddButton(pairIdle, "生成二维码", 294, 21, 128, 34, Accent, Color.White);
+            invite = AddButton(pairIdle, UiLanguage.Text("生成二维码"), 294, 21, 128, 34, Accent, Color.White);
             invite.Click += async (sender, args) => await Update("/invite");
 
             pairScan = new Panel { Dock = DockStyle.Fill, Visible = false };
             pairing.Controls.Add(pairScan);
             qr.SetBounds(12, 12, 160, 160);
             pairScan.Controls.Add(qr);
-            AddSectionTitle(pairScan, "用手机相机扫码", 188, 25, 226);
-            AddLabel(pairScan, "二维码 3 分钟内有效。\n扫码后在这台电脑上确认。", 188, 53, 230, 49).ForeColor = Muted;
-            copy = AddButton(pairScan, "复制配对链接", 188, 115, 122, 33, CopySoft, Muted);
+            AddSectionTitle(pairScan, UiLanguage.Text("用手机相机扫码"), 188, 25, 226);
+            AddLabel(pairScan, UiLanguage.Text("二维码 3 分钟内有效。\n扫码后在这台电脑上确认。"), 188, 53, 230, 49).ForeColor = Muted;
+            copy = AddButton(pairScan, UiLanguage.Text("复制配对链接"), 188, 115, 122, 33, CopySoft, Muted);
             copy.Click += (sender, args) =>
             {
                 try
                 {
                     Clipboard.SetText(state.url);
-                    ShowFeedback("已复制配对链接。", Online);
+                    ShowFeedback(UiLanguage.Text("已复制配对链接。"), Online);
                 }
                 catch (System.Runtime.InteropServices.ExternalException)
                 {
-                    ShowFeedback("复制失败，请再试一次。", Error);
+                    ShowFeedback(UiLanguage.Text("复制失败，请再试一次。"), Error);
                 }
             };
 
             pairConfirm = new Panel { Dock = DockStyle.Fill, Visible = false };
             pairing.Controls.Add(pairConfirm);
-            AddSectionTitle(pairConfirm, "核对手机上的数字", 14, 12, 260);
+            AddSectionTitle(pairConfirm, UiLanguage.Text("核对手机上的数字"), 14, 12, 260);
             code = AddLabel(pairConfirm, "", 14, 39, 208, 49);
             code.Font = new Font("Consolas", 29F, FontStyle.Bold);
             code.ForeColor = Accent;
-            AddLabel(pairConfirm, "数字一致时，允许这部手机。", 14, 90, 260, 25).ForeColor = Muted;
-            approve = AddButton(pairConfirm, "允许这部手机", 270, 63, 152, 35, Accent, Color.White);
+            AddLabel(pairConfirm, UiLanguage.Text("数字一致时，允许这部手机。"), 14, 90, 260, 25).ForeColor = Muted;
+            approve = AddButton(pairConfirm, UiLanguage.Text("允许这部手机"), 270, 63, 152, 35, Accent, Color.White);
             approve.Click += async (sender, args) => await Update("/approve/" + state.code);
 
             deviceCard = AddRemoteCard(remote, 172, 104);
-            deviceTitle = AddSectionTitle(deviceCard, "已配对手机", 14, 9, 282);
-            noDevices = AddLabel(deviceCard, "暂无已配对的手机。", 14, 41, 282, 43);
+            deviceTitle = AddSectionTitle(deviceCard, UiLanguage.Text("已配对手机"), 14, 9, 282);
+            noDevices = AddLabel(deviceCard, UiLanguage.Text("暂无已配对的手机。"), 14, 41, 282, 43);
             noDevices.ForeColor = Muted;
             phones.SetBounds(14, 36, 442, 60);
             phones.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
@@ -142,7 +142,7 @@ internal sealed partial class ControlPanel
             feedback = AddLabel(remote, "", 16, 392, 436, 24);
             feedback.AccessibleRole = AccessibleRole.StatusBar;
             RenderRemote();
-            status.Text = "正在检查服务…";
+            status.Text = UiLanguage.Text("正在检查服务…");
             statusHint.Text = "";
 
             BuildSettings(config, showComputerName);
@@ -198,7 +198,7 @@ internal sealed partial class ControlPanel
             var cell = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
             var name = new Label { Text = phone.DisplayName, Dock = DockStyle.Fill, AutoEllipsis = true,
                 TextAlign = ContentAlignment.MiddleLeft, ForeColor = Ink, TabStop = true };
-            var input = new TextBox { MaxLength = 64, Visible = false, AccessibleName = "手机备注",
+            var input = new TextBox { MaxLength = 64, Visible = false, AccessibleName = UiLanguage.Text("手机备注"),
                 Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
             cell.Controls.Add(name);
             cell.Controls.Add(input);
@@ -229,12 +229,12 @@ internal sealed partial class ControlPanel
                     await Update("/rename/" + phone.id, value);
             };
             input.Leave += (s, e) => input.Hide();
-            var remove = new LinkLabel { Text = "删除", AccessibleName = "删除 " + phone.DisplayName,
+            var remove = new LinkLabel { Text = UiLanguage.Text("删除"), AccessibleName = UiLanguage.Text("删除 ") + phone.DisplayName,
                 Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, LinkColor = Error,
                 ActiveLinkColor = Error, LinkBehavior = LinkBehavior.HoverUnderline };
             remove.LinkClicked += async (s, e) => {
                 if (changingRemote || state == null) return;
-                if (MessageBox.Show(remote.FindForm(), "删除后，这部手机需要重新配对。", "删除「" + phone.DisplayName + "」？",
+                if (MessageBox.Show(remote.FindForm(), UiLanguage.Text("删除后，这部手机需要重新配对。"), UiLanguage.Text("删除「") + phone.DisplayName + "」？",
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.OK)
                     await Update("/revoke/" + phone.id);
             };
@@ -251,12 +251,12 @@ internal sealed partial class ControlPanel
         {
             bool enabled = state != null && state.enabled;
             bool online = state != null && state.online;
-            status.Text = state == null ? "远程服务暂不可用" : !enabled ? "远程访问已关闭" :
-                online ? "中继已连接" : "正在连接中继…";
+            status.Text = state == null ? UiLanguage.Text("远程服务暂不可用") : !enabled ? UiLanguage.Text("远程访问已关闭") :
+                online ? UiLanguage.Text("中继已连接") : UiLanguage.Text("正在连接中继…");
             status.ForeColor = online ? Online : Muted;
-            statusHint.Text = state == null ? "请在「连接设置」填写中继地址并启动网页服务。" :
-                online ? "已配对手机可从公网连接。" : !enabled ? "关闭期间保留已配对的手机。" : "连接成功后即可配对手机。";
-            toggle.Text = enabled ? "关闭远程访问" : "开启远程访问";
+            statusHint.Text = state == null ? UiLanguage.Text("请在「连接设置」填写中继地址并启动网页服务。") :
+                online ? UiLanguage.Text("已配对手机可从公网连接。") : !enabled ? UiLanguage.Text("关闭期间保留已配对的手机。") : UiLanguage.Text("连接成功后即可配对手机。");
+            toggle.Text = enabled ? UiLanguage.Text("关闭远程访问") : UiLanguage.Text("开启远程访问");
             toggle.BackColor = enabled ? StopSoft : Online;
             toggle.ForeColor = enabled ? Error : Color.White;
             toggle.Enabled = state != null && !changingRemote;
@@ -267,8 +267,8 @@ internal sealed partial class ControlPanel
             invite.Enabled = online && !changingRemote;
             copy.Enabled = scanning && !String.IsNullOrEmpty(state.url) && !changingRemote;
             approve.Enabled = confirming && !changingRemote;
-            pairHint.Text = online ? "生成二维码，手机扫码后在这里确认。" :
-                "远程访问连接后即可配对手机。";
+            pairHint.Text = online ? UiLanguage.Text("生成二维码，手机扫码后在这里确认。") :
+                UiLanguage.Text("远程访问连接后即可配对手机。");
             code.Text = confirming ? state.code : "";
             UpdateCodeImage(scanning ? state.image : null);
             pairIdle.Visible = !scanning && !confirming;
@@ -315,7 +315,7 @@ internal sealed partial class ControlPanel
                 if (previous != null) previous.Dispose();
             }
             feedback.Top = deviceCard.Bottom + 4;
-            deviceTitle.Text = "已配对手机（" + paired.Length + "）";
+            deviceTitle.Text = UiLanguage.Text("已配对手机（") + paired.Length + "）";
             phones.Enabled = state != null && !changingRemote;
             phones.Visible = paired.Length > 0;
             noDevices.Visible = paired.Length == 0;
@@ -354,7 +354,7 @@ internal sealed partial class ControlPanel
             if (!Uri.TryCreate(address, UriKind.Absolute, out uri) || uri.Scheme != "https" ||
                 String.IsNullOrEmpty(uri.Host) || uri.UserInfo.Length != 0 || uri.AbsolutePath != "/" ||
                 uri.Query.Length != 0 || uri.Fragment.Length != 0)
-                throw new ArgumentException("请输入 HTTPS 中继根地址。");
+                throw new ArgumentException(UiLanguage.Text("请输入 HTTPS 中继根地址。"));
             return uri;
         }
 
@@ -372,44 +372,44 @@ internal sealed partial class ControlPanel
                 using (var response = await client.GetAsync(probe).ConfigureAwait(false))
                 {
                     if (response.StatusCode != HttpStatusCode.OK)
-                        throw new InvalidOperationException("中继入口返回 HTTP " + (int)response.StatusCode + "，请检查地址和反向代理。");
+                        throw new InvalidOperationException(UiLanguage.Text("中继入口返回 HTTP ") + (int)response.StatusCode + UiLanguage.Text("，请检查地址和反向代理。"));
                     string page = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                     if (!page.Contains("Pip") || !page.Contains("./pair.js"))
-                        throw new InvalidOperationException("地址可达，但未识别到 Pip 配对页。");
+                        throw new InvalidOperationException(UiLanguage.Text("地址可达，但未识别到 Pip 配对页。"));
                 }
             }
         }
 
         private void BuildSettings(Panel config, Action<string> showComputerName)
         {
-            const string instructions = "修改中继后需重启网页服务。修改 Codex 路径后需重启共享后端。";
+            string instructions = UiLanguage.Text("修改中继后需重启网页服务。修改 Codex 路径后需重启共享后端。");
             string file = Path.Combine(runtime, "settings.json");
             Panel surface = AddRemoteCard(config, 0, 397);
-            AddSectionTitle(surface, "服务配置", 16, 10, 402);
-            const string relayCaption = "中继地址（留空并保存可停用中继）";
+            AddSectionTitle(surface, UiLanguage.Text("服务配置"), 16, 10, 402);
+            string relayCaption = UiLanguage.Text("中继地址（留空并保存可停用中继）");
             Label relayLabel = AddLabel(surface, relayCaption, 16, 48, 435, 26);
             Color relayLabelColor = relayLabel.ForeColor;
-            var relay = AddPathField(surface, "中继地址", 16, 80, 318);
-            Button test = AddButton(surface, "测试连接", 346, 80, 105, 34, CopySoft, Muted);
+            var relay = AddPathField(surface, UiLanguage.Text("中继地址"), 16, 80, 318);
+            Button test = AddButton(surface, UiLanguage.Text("测试连接"), 346, 80, 105, 34, CopySoft, Muted);
 
-            AddLabel(surface, "Codex 程序（留空自动检测）", 16, 124, 400, 26);
-            var exe = AddPathField(surface, "Codex 程序路径", 16, 155, 338);
-            Button browse = AddButton(surface, "浏览…", 366, 155, 85, 34, CopySoft, Muted);
+            AddLabel(surface, UiLanguage.Text("Codex 程序（留空自动检测）"), 16, 124, 400, 26);
+            var exe = AddPathField(surface, UiLanguage.Text("Codex 程序路径"), 16, 155, 338);
+            Button browse = AddButton(surface, UiLanguage.Text("浏览…"), 366, 155, 85, 34, CopySoft, Muted);
             browse.Click += (sender, args) =>
             {
-                using (var picker = new OpenFileDialog { Filter = "Codex 程序|codex.exe" })
+                using (var picker = new OpenFileDialog { Filter = UiLanguage.Text("Codex 程序|codex.exe") })
                     if (picker.ShowDialog(config.FindForm()) == DialogResult.OK) exe.Text = picker.FileName;
             };
-            AddLabel(surface, "本机显示名称", 16, 242, 108, 32);
-            var computer = AddPathField(surface, "本机显示名称", 132, 239, 319);
+            AddLabel(surface, UiLanguage.Text("本机显示名称"), 16, 242, 108, 32);
+            var computer = AddPathField(surface, UiLanguage.Text("本机显示名称"), 132, 239, 319);
             computer.MaxLength = 64;
             computer.Text = Environment.MachineName;
-            Button save = AddButton(surface, "保存设置", 331, 340, 120, 36, Accent, Color.White);
+            Button save = AddButton(surface, UiLanguage.Text("保存设置"), 331, 340, 120, 36, Accent, Color.White);
             Label note = AddLabel(surface, instructions, 16, 283, 435, 48);
             note.ForeColor = Muted;
             var startup = new CheckBox {
                 Cursor = Cursors.Hand,
-                Text = "登录 Windows 后自动启动 Pip（托盘）", AutoCheck = false,
+                Text = UiLanguage.Text("登录 Windows 后自动启动 Pip（托盘）"), AutoCheck = false,
                 ForeColor = Ink, BackColor = Color.Transparent
             };
             startup.SetBounds(16, 198, 435, 36);
@@ -447,11 +447,11 @@ internal sealed partial class ControlPanel
                     }
                     readStartup();
                     note.ForeColor = Online;
-                    note.Text = startup.Checked ? "已开启。下次登录后，Pip 将在系统托盘运行。" : "已关闭 Pip 开机启动。";
+                    note.Text = startup.Checked ? UiLanguage.Text("已开启。下次登录后，Pip 将在系统托盘运行。") : UiLanguage.Text("已关闭 Pip 开机启动。");
                 }
                 catch (Exception err) { note.ForeColor = Error; note.Text = err.Message; }
             };
-            var install = new LinkLabel { Text = "获取 Codex 桌面应用", LinkColor = Accent,
+            var install = new LinkLabel { Text = UiLanguage.Text("获取 Codex 桌面应用"), LinkColor = Accent,
                 TextAlign = ContentAlignment.MiddleLeft };
             install.SetBounds(16, 340, 162, 36);
             surface.Controls.Add(install);
@@ -460,7 +460,7 @@ internal sealed partial class ControlPanel
 
             const string projectUrl = "https://github.com/sanker2008/Pip";
             var project = new Button {
-                Text = "By San", AccessibleName = "By San，打开 GitHub 项目",
+                Text = "By San", AccessibleName = UiLanguage.Text("By San，打开 GitHub 项目"),
                 TextImageRelation = TextImageRelation.ImageBeforeText, ForeColor = Muted,
                 FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
                 UseVisualStyleBackColor = false, BackColor = surface.BackColor
@@ -485,7 +485,7 @@ internal sealed partial class ControlPanel
             };
             project.MouseLeave += (sender, args) => project.ResetFont();
             var projectTip = new ToolTip();
-            projectTip.SetToolTip(project, "在 GitHub 上查看 Pip");
+            projectTip.SetToolTip(project, UiLanguage.Text("在 GitHub 上查看 Pip"));
             project.Disposed += (sender, args) => {
                 projectTip.Dispose();
                 if (hoverFont != null) hoverFont.Dispose();
@@ -509,13 +509,13 @@ internal sealed partial class ControlPanel
             catch
             {
                 note.ForeColor = Error;
-                note.Text = "无法读取连接设置。请检查后重新保存。";
+                note.Text = UiLanguage.Text("无法读取连接设置。请检查后重新保存。");
             }
 
             test.Click += async (sender, args) =>
             {
                 test.Enabled = save.Enabled = relay.Enabled = false;
-                test.Text = "测试中…";
+                test.Text = UiLanguage.Text("测试中…");
                 test.ForeColor = Muted;
                 relayLabel.ForeColor = relayLabelColor;
                 relayLabel.Text = relayCaption;
@@ -523,20 +523,20 @@ internal sealed partial class ControlPanel
                 {
                     await TestRelayConnection(ParseRelayAddress(relay.Text.Trim()));
                     test.ForeColor = Online;
-                    test.Text = "中继可达";
+                    test.Text = UiLanguage.Text("中继可达");
                 }
                 catch (Exception err)
                 {
                     test.ForeColor = Error;
-                    test.Text = "测试失败";
+                    test.Text = UiLanguage.Text("测试失败");
                     relayLabel.ForeColor = Error;
-                    relayLabel.Text = err is TaskCanceledException ? "测试超时，请检查网络和中继服务。" :
-                        err is HttpRequestException ? "连接失败，请检查域名、HTTPS 证书和网络。" : err.Message;
+                    relayLabel.Text = err is TaskCanceledException ? UiLanguage.Text("测试超时，请检查网络和中继服务。") :
+                        err is HttpRequestException ? UiLanguage.Text("连接失败，请检查域名、HTTPS 证书和网络。") : err.Message;
                 }
                 finally { test.Enabled = save.Enabled = relay.Enabled = true; }
             };
             relay.TextChanged += (sender, args) => {
-                test.Text = "测试连接";
+                test.Text = UiLanguage.Text("测试连接");
                 test.ForeColor = Muted;
                 relayLabel.Text = relayCaption;
                 relayLabel.ForeColor = relayLabelColor;
@@ -549,7 +549,7 @@ internal sealed partial class ControlPanel
                     string address = relay.Text.Trim(), path = exe.Text.Trim();
                     Uri uri = address.Length == 0 ? null : ParseRelayAddress(address);
                     if (path.Length > 0 && (!File.Exists(path) || !Path.GetFileName(path).Equals("codex.exe", StringComparison.OrdinalIgnoreCase)))
-                        throw new ArgumentException("请选择有效的 codex.exe。");
+                        throw new ArgumentException(UiLanguage.Text("请选择有效的 codex.exe。"));
                     Directory.CreateDirectory(runtime);
                     string temp = file + "." + Guid.NewGuid();
                     File.WriteAllText(temp, json.Serialize(new Settings {
@@ -563,7 +563,7 @@ internal sealed partial class ControlPanel
                     computer.Text = String.IsNullOrWhiteSpace(computer.Text) ? Environment.MachineName : computer.Text.Trim();
                     showComputerName(computer.Text);
                     note.ForeColor = Online;
-                    note.Text = "设置已保存。" + instructions;
+                    note.Text = UiLanguage.Text("设置已保存。") + instructions;
                 }
                 catch (Exception err)
                 {
@@ -580,7 +580,7 @@ internal sealed partial class ControlPanel
             if (command)
             {
                 changingRemote = true;
-                ShowFeedback("正在处理…", Muted);
+                ShowFeedback(UiLanguage.Text("正在处理…"), Muted);
                 await requests.WaitAsync();
             }
             else if (!requests.Wait(0)) return;
@@ -617,9 +617,9 @@ internal sealed partial class ControlPanel
                 if (command)
                 {
                     changingRemote = false;
-                    string message = action.StartsWith("/approve/") ? "手机已配对，可以打开手机上的网页。" :
-                        action.StartsWith("/revoke/") ? "已撤销所选手机的授权。" :
-                        action.StartsWith("/rename/") ? "手机备注已保存。" : "";
+                    string message = action.StartsWith("/approve/") ? UiLanguage.Text("手机已配对，可以打开手机上的网页。") :
+                        action.StartsWith("/revoke/") ? UiLanguage.Text("已撤销所选手机的授权。") :
+                        action.StartsWith("/rename/") ? UiLanguage.Text("手机备注已保存。") : "";
                     ShowFeedback(message, Online);
                 }
                 if (!changingRemote) RenderRemote();
@@ -630,7 +630,7 @@ internal sealed partial class ControlPanel
                 if (command)
                 {
                     changingRemote = false;
-                    ShowFeedback("操作未完成，请重试。", Error);
+                    ShowFeedback(UiLanguage.Text("操作未完成，请重试。"), Error);
                 }
                 else state = null;
                 if (!changingRemote) RenderRemote();

@@ -1,6 +1,15 @@
 /* Pip Liquid Glass. Semantic aliases below also serve the standalone chat. */
+@font-face {
+  font-family: "Pip Geist";
+  src: url("./fonts/geist-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 :root {
   color-scheme: light;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   --canvas: light-dark(#fcfcfb, #15171d);
   --veil: light-dark(#f8faf62e, #091c30be);
   --pg-text: light-dark(#101114, #f5f9ff);
@@ -9,8 +18,8 @@
   --pg-white: #fff;
   --pg-navy: #15161a;
   --pg-navy-hover: #34353b;
-  --pg-butter: light-dark(#213452, #9ed4ff);
-  --pg-butter-soft: light-dark(#dcebff, #214573);
+  --pg-butter: light-dark(#15161a, #f2f5fa);
+  --pg-butter-soft: light-dark(#eceee9, #2b313e);
   --pg-beak: light-dark(#bc4526, #ffaf87);
   --pg-ink: #101114;
   --pg-glass-rest: light-dark(#ffffff52, #a7cbff14);
@@ -23,7 +32,7 @@
   --pg-navy-glass: light-dark(#edf6ffdb, #142d50e0);
   --pg-rail-glass: light-dark(#ffffff77, #10203d8c);
   --pg-dialog-bg: light-dark(#faf9f5f5, #13233df2);
-  --lens: light-dark(#ffffffad, #95caff3d);
+  --lens: light-dark(#ffffffcf, #ffffff24);
   --glint: linear-gradient(135deg, #ffffff30, transparent 38%, transparent 69%, #ffffff16);
   --rim: inset 0 1px 1px var(--pg-glass-rim-top), inset 0 -1px 1px var(--pg-glass-rim-bot), inset 1px 0 1px #ffffff42, inset -1px 0 1px #ffffff30;
   --shadow: var(--rim), 0 2px 4px #16325c0a, 0 10px 28px -10px #0a275537;
@@ -32,16 +41,18 @@
   --frost: blur(19px) saturate(135%);
   --spring: 360ms cubic-bezier(.22, 1.5, .4, 1);
   /* Typography */
-  --pg-font-rounded: "SF Pro Rounded", ui-rounded, "PingFang SC", "Hiragino Maru Gothic ProN", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
-  --pg-text-display: 33px;
-  --pg-text-title: 27px;
-  --pg-text-figure: 52px;
-  --pg-text-section: 21px;
-  --pg-text-row: 17px;
-  --pg-text-bubble: 17px;
-  --pg-text-pill: 17px;
-  --pg-text-meta: 14px;
-  --pg-text-eyebrow: 15px;
+  --font-scale: 1;
+  --pg-font-rounded: "Pip Geist", "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif;
+  --pg-font-mono: "Geist Mono", "Cascadia Code", "JetBrains Mono", "SF Mono", "IBM Plex Mono", Consolas, ui-monospace, monospace;
+  --pg-text-display: calc(33px * var(--font-scale));
+  --pg-text-title: calc(27px * var(--font-scale));
+  --pg-text-figure: calc(52px * var(--font-scale));
+  --pg-text-section: calc(21px * var(--font-scale));
+  --pg-text-row: calc(17px * var(--font-scale));
+  --pg-text-bubble: calc(17px * var(--font-scale));
+  --pg-text-pill: calc(17px * var(--font-scale));
+  --pg-text-meta: calc(14px * var(--font-scale));
+  --pg-text-eyebrow: calc(15px * var(--font-scale));
 
   /* Radii */
   --pg-radius-tile: 14px;
@@ -61,7 +72,7 @@
   --pg-tab-height: 62px;
 
   /* Shared semantic roles */
-  font: 15px/1.5 var(--pg-font-rounded);
+  font: calc(15px * var(--font-scale))/1.5 var(--pg-font-rounded);
   --surface: var(--pg-glass-card);
   --ink: var(--pg-text);
   --muted: var(--pg-text-secondary);
@@ -83,3 +94,6 @@
   --rail-width: 220px;
 }
 :root[data-theme="dark"] { color-scheme: dark; }
+:root[data-font-size="small"] { --font-scale: .92; }
+:root[data-font-size="large"] { --font-scale: 1.1; }
+:root[data-font-size="xlarge"] { --font-scale: 1.2; }

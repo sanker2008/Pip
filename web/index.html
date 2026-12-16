@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-pip-ui>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -17,6 +17,7 @@
     <form id="pair-form" class="pair-card">
       <img class="mark" src="./pip.png" alt="">
       <h1>Pip</h1>
+      <select data-language-picker aria-label="界面语言"><option value="zh-CN">简体中文</option><option value="en">English</option></select>
       <p id="pair-instructions" role="status">正在连接电脑…</p>
       <label for="pin" hidden>配对码</label>
       <input id="pin" name="pin" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required hidden>

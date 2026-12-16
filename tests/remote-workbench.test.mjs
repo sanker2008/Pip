@@ -87,6 +87,8 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   });
   assert.equal((await remote('api/workbench')).status,401);
   const quotaPath = 'api/workbench/antigravity-usage';
+  const activityPath = 'api/workbench/activity';
+  assert.equal((await remote(activityPath)).status, 401);
   assert.equal((await remote(quotaPath)).status,401);
   const claim = await remote('claim','POST',{invite:invite.hash.slice(1)}); assert.equal(claim.status,202);
   cookie = claim.cookies[0].split(';')[0];
@@ -112,6 +114,7 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   const avatar = 'data:image/png;base64,' + png.toString('base64');
   const created = await remote('api/workbench/bots','POST',{name:'编辑',avatar,avatarBackground:'#A1B2C3'}); assert.equal(created.status,200);
   assert.equal(created.data.avatarBackground,'#a1b2c3');
+  assert.deepEqual((await remote(activityPath)).data, { running: 0, queued: 0, waiting: 0 });
   const avatarRoute = '.' + created.data.avatarUrl;
   const image = await remote(avatarRoute);
   assert.equal(image.status,200);
@@ -146,5 +149,6 @@ test('a paired HTTPS device manages the real Pip workbench and sees local change
   assert.equal((await remote(route,'DELETE')).status,200);
   assert.equal((await remote('api/workbench')).data.bots.length,0);
   await manage('/revoke/'+approved.phones[0].id);
+  assert.equal((await remote(activityPath)).status, 401);
   assert.equal((await remote('api/workbench')).status,401);
 });

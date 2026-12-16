@@ -2,23 +2,24 @@ import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { pipeline } from 'node:stream/promises';
-import { homedir } from 'node:os';
-import { deliverables, openDeliverable } from './lib/deliverables.mjs';
 import { Workbench } from './lib/workbench.mjs';
-import { BotMemory, maxMemoryBundleBytes } from './lib/bot-memory.mjs';
+import { BotMemory } from './lib/bot-memory.mjs';
 import { BotSync } from './lib/bot-sync.mjs';
 import { AgyConversations } from './lib/agy-conversations.mjs';
 import { createAgyUsageReader } from './lib/agy-usage.mjs';
 import { AgyProjects } from './lib/agy-projects.mjs';
-import { botEngine, threadEngine } from './lib/engines.mjs';
-import { parseArgs, promisify } from 'node:util';
-import { gzip } from 'node:zlib';
-import { Access, acceptsGzip, selectListener, setWebHeaders } from './lib/access.mjs';
+import { Engines } from './lib/engines.mjs';
+import { RunEvents } from './lib/run-events.mjs';
+import { RunAlerts } from './lib/run-alerts.mjs';
+import { body, json, validId } from './lib/http-json.mjs';
+import { threadRoutes, validThreadId } from './lib/thread-routes.mjs';
+import { workbenchRoutes } from './lib/workbench-routes.mjs';
+import { parseArgs } from 'node:util';
+import { Access, selectListener, setWebHeaders } from './lib/access.mjs';
 import { Codex, RpcError } from './lib/codex.mjs';
-import { Conversations, HttpError, publicError, recentLimits } from './lib/conversations.mjs';
+import { Conversations, HttpError, publicError } from './lib/conversations.mjs';
 import { Presence, computerDisplayName } from './lib/presence.mjs';
-import { ImageStore, imageCount, imageLimit, imageRequestLimit } from './lib/images.mjs';
+import { ImageStore } from './lib/images.mjs';
 import { clearAbandonedSocket, runtimeDirectory, runtimeFile, serviceSocket, writeState } from './lib/service-control.mjs';
 import { WebService } from './lib/web-service.mjs';
 import { connectionSettings, manageDevices, preferredLanAddress, readConnectionSettings, relayOrigin, rememberLanAddress,
@@ -43,7 +44,6 @@ const workspace = resolve(options.workspace);
 const readAgyUsage = createAgyUsageReader(workspace);
 if (!(await stat(workspace)).isDirectory()) throw new Error('工作目录须是一个文件夹。');
 
-const compress = promisify(gzip);
 const access = new Access(runtimeFile('pairing', port));
 const initialPin = process.env.PIP_INITIAL_PIN;
 delete process.env.PIP_INITIAL_PIN;
@@ -53,14 +53,16 @@ const conversations = new Conversations(codex, workspace, imageStore);
 const agyProjects = new AgyProjects(runtimeFile('agy-projects', port));
 const antigravity = new AgyConversations({ workspace, file: runtimeFile('agy-threads', port),
   rootsForProject: id => agyProjects.get(id), listProjects: () => agyProjects.list(), imageStore });
-const runner = engine => engine === 'antigravity' ? antigravity : conversations;
+const engines = new Engines({ conversations, antigravity, agyProjects });
 let activeRelay = await readConnectionSettings().then(relayOrigin).catch(() => {
   console.error('无法读取中继设置');
   return '';
 });
 let botSync;
 const memory = new BotMemory({ file: runtimeFile('bot-memory', port), onChange: () => botSync?.schedulePush() });
-const workbench = new Workbench({ file: runtimeFile('workbench', port), conversations, antigravity, agyProjects, imageStore, workspace, memory, onBotChange: () => botSync?.schedulePush() });
+const workbench = new Workbench({ file: runtimeFile('workbench', port), engines, imageStore, workspace, memory,
+  alerts: process.platform === 'win32' ? new RunAlerts(runtimeFile('run-alerts', port)) : undefined,
+  onBotChange: () => botSync?.schedulePush() });
 botSync = new BotSync({ file: runtimeFile('bot-sync', port), workbench, memory, imageStore, getRelayOrigin: () => activeRelay });
 const controlToken = randomBytes(32).toString('hex');
 const gatewayToken = randomBytes(32).toString('hex');
@@ -80,151 +82,8 @@ web.on('status', ({ address, ready, port: webPort }) => {
     access.printPin();
   }
 });
-const streams = new Set();
-const changes = new Set();
-let changeTimer;
-
-function writeEvent(stream, name, value) {
-  if (stream.expiry <= Date.now()) {
-    stream.res.end();
-    return;
-  }
-  if (stream.res.writableNeedDrain) {
-    return false;
-  }
-  const data = 'event: ' + name + '\ndata: ' + JSON.stringify(value) + '\n\n';
-  stream.res.write(data);
-  return true;
-}
-
-function visibleRun(run, desktop) {
-  if (!run?.permission || desktop) return run;
-  return { ...run, permission: { id: run.permission.id, options: [] } };
-}
-
-function writeRun(stream) {
-  if (stream.res.writableNeedDrain) {
-    stream.needsRun = true;
-    return;
-  }
-  const run = visibleRun(stream.runner.run(stream.id), stream.desktop);
-  const previous = stream.run;
-  if (!stream.incremental || !run || previous?.key !== run.key) {
-    if (writeEvent(stream, 'run', run)) stream.run = run;
-    return;
-  }
-
-  const { key, messages, ...fields } = run;
-  const changed = Object.fromEntries([...new Set([...Object.keys(fields), ...Object.keys(previous)])]
-    .filter(field => field !== 'key' && field !== 'messages' && fields[field] !== previous[field])
-    .map(field => [field, fields[field] ?? null]));
-  const known = new Map(previous.messages.map((message) => [message.id, message]));
-  const updates = [];
-  for (const message of messages) {
-    const before = known.get(message.id);
-    if (before === message) continue;
-    if (before && message.text.startsWith(before.text)) {
-      const { text, ...metadata } = message;
-      updates.push({ ...metadata, append: text.slice(before.text.length) });
-    } else {
-      updates.push(message);
-    }
-  }
-  if (!updates.length && !Object.keys(changed).length) return;
-  if (writeEvent(stream, 'run-patch', { key, fields: changed, updates })) stream.run = run;
-}
-
-function queueChange(id) {
-  changes.add(id);
-  if (changeTimer) return;
-  changeTimer = setTimeout(() => {
-    changeTimer = undefined;
-    for (const stream of streams) {
-      if (changes.has(stream.id)) writeRun(stream);
-    }
-    changes.clear();
-  }, 100);
-}
-conversations.on('changed', queueChange);
-antigravity.on('changed', queueChange);
-
-const heartbeat = setInterval(() => {
-  for (const stream of streams) writeEvent(stream, 'heartbeat', null);
-}, 15_000);
-heartbeat.unref();
-
-const follow = setInterval(() => {
-  for (const id of new Set([...streams].map((stream) => stream.id))) {
-    void runner(threadEngine(id)).follow(id).catch(() => {});
-  }
-}, 2_000);
-follow.unref();
-
-async function json(res, status, data, headers) {
-  let output = Buffer.from(JSON.stringify(data));
-  if (output.length >= 1024 && acceptsGzip(res.req)) {
-    const compressed = await compress(output).catch(() => output);
-    if (compressed.length < output.length) {
-      output = compressed;
-      res.setHeader('Content-Encoding', 'gzip');
-    }
-  }
-  if (res.destroyed) return;
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8', 'Content-Length': output.length,
-    Vary: 'Accept-Encoding', ...headers,
-  });
-  res.end(output);
-}
-
-async function body(req, limit = 64 * 1024) {
-  if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) {
-    throw new HttpError(415, '请求须使用 JSON。');
-  }
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > limit) throw new HttpError(413, '请求内容太长。');
-    chunks.push(chunk);
-  }
-  let value;
-  try {
-    value = JSON.parse(Buffer.concat(chunks));
-  } catch {
-    throw new HttpError(400, '请求内容无效。');
-  }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, '请求内容无效。');
-  return value;
-}
-
-function input(value, limit, label) {
-  if (typeof value !== 'string' || !value.trim() || value.length > limit) {
-    throw new HttpError(400, label + '须为 1 至 ' + limit + ' 个字符。');
-  }
-  return value.trim();
-}
-
-function messageInput({ text = '', images = [] }) {
-  if (typeof text !== 'string' || text.length > 16_000) {
-    throw new HttpError(400, '消息最多可输入 16000 个字符。');
-  }
-  if (!Array.isArray(images) || images.length > imageCount) throw new HttpError(400, '每条消息最多发送 3 张图片。');
-  const attachments = images.map((url) => {
-    const image = imageStore.store(url);
-    if (!image) throw new HttpError(400, '请选择不超过 3 MB 的 JPG、PNG 或 WebP 图片。');
-    return image;
-  });
-  if (!text.trim() && !attachments.length) throw new HttpError(400, '请输入消息或添加图片。');
-  return [text.trim(), attachments];
-}
-
-const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
-const threadPattern = '(?:agy-)?' + idPattern;
-const idRoute = new RegExp('^/api/threads/(' + threadPattern + ')(?:/(models|rename|archive|restore|send|stop|steer))?$');
-const validId = new RegExp('^' + idPattern + '$');
-const validThreadId = new RegExp('^' + threadPattern + '$');
-const queryEngine = url => botEngine(url.searchParams.get('engine') ?? undefined);
+const events = new RunEvents(Object.values(engines.sources));
+const routes = { engines, events, workbench, imageStore, workspace, readAgyUsage };
 const deviceAction = /^(enable|disable|invite|approve\/[0-9]{6}|(?:rename|revoke)\/[a-f0-9]{16})$/;
 
 function awaitWeb(address) {
@@ -399,46 +258,8 @@ async function handle(req, res) {
     ? { token: deviceSession, expiry: deviceExpiry } : access.authenticate(req);
   if (!session) throw new HttpError(401, '请先输入电脑上的配对码。');
 
-  const fileRoute = /^\/api\/workbench\/runs\/([a-f0-9-]+)\/files(?:\/([a-f0-9]{64}))?$/.exec(path);
-  if (req.method === 'GET' && fileRoute) {
-    const state = workbench.snapshot();
-    const run = state.runs.find(row => row.id === fileRoute[1]);
-    if (!run) throw new HttpError(404, '找不到这次执行。');
-    const cwd = run.cwd || state.bindings.find(row => row.threadId === run.threadId)?.cwd;
-    let roots = [cwd];
-    const engine = botEngine(run.engine);
-    if (run.projectId) {
-      const project = engine === 'antigravity' ? agyProjects.get(run.projectId) :
-        (await conversations.projects().catch(() => [])).find(item => item.id === run.projectId);
-      if (project) roots = project.roots;
-    }
-    if (engine === 'codex') roots = [...roots, join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'generated_images')];
-    const files = await deliverables(run.result, cwd, roots);
-    if (!fileRoute[2]) return json(res, 200, { files: files.map(({ id, name, size }) => ({ id, name, size })) });
-    const file = files.find(item => item.id === fileRoute[2]);
-    const handle = file && await openDeliverable(file).catch(() => null);
-    if (!handle) throw new HttpError(404, '文件已移动或更新，请重新打开运行记录。');
-    const filename = encodeURIComponent(file.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16));
-    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': file.size,
-      'Content-Disposition': "attachment; filename*=UTF-8''" + filename });
-    await pipeline(handle.createReadStream(), res);
-    return;
-  }
-  if (path === '/api/workbench/antigravity-usage' && req.method === 'GET') {
-    return json(res, 200, await readAgyUsage(), { 'Cache-Control': 'no-store' });
-  }
-  if (path === '/api/workbench/catalog' && req.method === 'GET') {
-    return json(res, 200, await runner(queryEngine(url)).catalog(url.searchParams.get('cwd') || workspace));
-  }
   if (path === '/api/workbench' || path.startsWith('/api/workbench/')) {
-    const canUploadAvatar = (req.method === 'POST' && path === '/api/workbench/bots') ||
-      (req.method === 'PATCH' && /^\/api\/workbench\/bots\/[\w-]+$/.test(path));
-    const sendingRoomMessage = req.method === 'POST' && /^\/api\/workbench\/rooms\/[\w-]+\/messages$/.test(path);
-    const importingMemory = req.method === 'POST' && /^\/api\/workbench\/bots\/[\w-]+\/memory\/import$/.test(path);
-    const limit = importingMemory ? maxMemoryBundleBytes + 64 * 1024 :
-      sendingRoomMessage ? imageRequestLimit : 256 * 1024 + (canUploadAvatar ? imageLimit * 4 / 3 : 0);
-    const data = ['POST', 'PATCH'].includes(req.method) ? await body(req, limit) : {};
-    return json(res, 200, await workbench.request(req.method, path, data) ?? {});
+    return workbenchRoutes(req, res, url, routes);
   }
   if (req.method === 'GET' && path.startsWith('/api/images/')) {
     const name = path.slice('/api/images/'.length);
@@ -460,112 +281,7 @@ async function handle(req, res) {
     return json(res, 200, online ? { ok: true, computerName: await computerDisplayName() } : { ok: true });
   }
 
-  if (path === '/api/events' && req.method === 'GET') {
-    const id = url.searchParams.get('id');
-    if (!validThreadId.test(id ?? '')) throw new HttpError(400, '会话 ID 无效。');
-    if (streams.size >= 24) throw new HttpError(503, '实时连接过多，请关闭多余的页面。');
-    const source = runner(threadEngine(id));
-    const stream = { id, res, runner: source, expiry: session.expiry, incremental: url.searchParams.get('incremental') === '1',
-      desktop: session.desktop && req.headers['x-pip-local-desktop'] === '1' };
-    streams.add(stream);
-    res.on('close', () => {
-      streams.delete(stream);
-      if (![...streams].some((other) => other.id === id)) void source.release(id).catch(() => {});
-    });
-    res.on('drain', () => {
-      if (!stream.needsRun) return;
-      stream.needsRun = false;
-      writeRun(stream);
-    });
-    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
-    res.write('retry: 1500\n\n');
-    writeRun(stream);
-    void source.follow(id).catch(() => {});
-    return;
-  }
-  if (path === '/api/threads' && req.method === 'GET') {
-    const archived = url.searchParams.get('archived') === '1';
-    const paged = url.searchParams.get('paged') === '1';
-    const requested = Number(url.searchParams.get('limit') ?? (paged ? 50 : 20));
-    const page = { limit: requested, cursor: url.searchParams.get('cursor') };
-    if (!paged && !archived && !recentLimits.includes(requested)) throw new HttpError(400, '请选择受支持的会话数量。');
-    let result;
-    if (queryEngine(url) === 'antigravity') {
-      if (archived) throw new HttpError(405, 'Antigravity 会话暂不支持归档。');
-      result = paged ? await antigravity.listPage(page) : await antigravity.list(requested);
-    } else {
-      result = paged ? await conversations.listPage(archived, page) : await conversations.list(archived, archived ? 20 : requested);
-    }
-    return json(res, 200, { ...result, threads: result.threads.map(thread => {
-      const bot = workbench.botForThread(thread.id);
-      return bot ? { ...thread, botName: bot.name } : thread;
-    }) });
-  }
-  if (path === '/api/projects' && req.method === 'POST') {
-    const data = await body(req);
-    const name = input(data.name, 120, '项目名称');
-    const project = queryEngine(url) === 'antigravity' ? await agyProjects.create({ name, roots: data.roots }) :
-      await conversations.createProject(name, data.roots, input(data.idempotencyKey, 128, '项目请求标识'));
-    return json(res, 201, { project });
-  }
-  if (path === '/api/projects' && req.method === 'GET') {
-    const projects = queryEngine(url) === 'antigravity' ? agyProjects.list() : await conversations.projects();
-    return json(res, 200, { projects });
-  }
-  if (path === '/api/threads' && req.method === 'POST') {
-    const { cwd, projectId } = await body(req);
-    const directory = cwd == null ? undefined : input(cwd, 4096, '工作目录');
-    const project = projectId == null ? undefined : input(projectId, 256, '项目');
-    return json(res, 201, { thread: await runner(queryEngine(url)).create(directory, project) });
-  }
-  const match = idRoute.exec(path);
-  if (!match) throw new HttpError(404, '页面不存在。');
-  const [, id, action] = match;
-  const engine = threadEngine(id);
-  const source = runner(engine);
-  if (action === 'models' && req.method === 'GET') return json(res, 200, await source.models(id));
-  if (!action && req.method === 'GET') {
-    const cursor = url.searchParams.get('cursor');
-    if (cursor && cursor.length > 4096) throw new HttpError(400, '记录位置无效。');
-    const result = await source.read(id, cursor, !cursor && url.searchParams.get('latest') === '1');
-    workbench.observeBotHistory(id, result);
-    if (url.searchParams.get('stream') === '1') delete result.run;
-    else if (result.run) result.run = visibleRun(result.run, session.desktop && req.headers['x-pip-local-desktop'] === '1');
-    const bot = workbench.botForThread(id);
-    if (bot) result.plans = workbench.scheduledForThread(id);
-    if (bot) result.bot = { id: bot.id, name: bot.name, model: bot.model, effort: bot.effort, engine,
-      avatarUrl: bot.avatarUrl, avatarBackground: bot.avatarBackground };
-    return json(res, 200, result);
-  }
-  if (!action || action === 'models' || req.method !== 'POST') throw new HttpError(405, '此请求方式不可用。');
-  if (engine === 'antigravity' && !['send', 'stop'].includes(action)) {
-    throw new HttpError(405, '这个操作目前仅适用于 Codex 会话。');
-  }
-
-  const payload = await body(req, action === 'send' || action === 'steer' ? imageRequestLimit : undefined);
-  if (action === 'rename') await conversations.rename(id, input(payload.name, 160, '标题'));
-  if (action === 'archive') await conversations.archive(id, true);
-  if (action === 'restore') await conversations.archive(id, false);
-  if (action === 'stop') await source.interrupt(id);
-  if (action === 'steer') {
-    if (typeof payload.turnId !== 'string' || !validId.test(payload.turnId)) {
-      throw new HttpError(400, '当前轮次无效，请刷新会话。');
-    }
-    await conversations.steer(id, payload.turnId, ...messageInput(payload));
-  }
-  if (action === 'send') {
-    const model = payload.model == null ? undefined : input(payload.model, 256, '模型');
-    const effort = payload.effort == null ? undefined : input(payload.effort, 128, '推理等级');
-    const bot = workbench.botForThread(id);
-    const [prompt, images] = messageInput(payload);
-    const turnOptions = await workbench.prepareBotTurn(id, prompt, {
-      model: bot?.model, skills: bot?.skills, instructions: bot?.instructions, defaultEffort: bot?.effort, effort,
-    });
-    const result = await source.send(id, prompt, images, model, turnOptions);
-    if (result.run) result.run = visibleRun(result.run, session.desktop && req.headers['x-pip-local-desktop'] === '1');
-    return json(res, 202, result);
-  }
-  return json(res, 200, { ok: true });
+  return threadRoutes(req, res, url, session, routes);
 }
 
 const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000 }, (req, res) => {
@@ -580,8 +296,7 @@ const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000 }, 
 
 server.on('error', (error) => {
   console.error('共享服务启动失败 ' + (error.code ?? error.name));
-  codex.close();
-  antigravity.close();
+  stop();
   process.exitCode = 1;
 });
 const socket = serviceSocket(port);
@@ -609,13 +324,12 @@ server.listen(socket, async () => {
 function stop() {
   if (stopping) return;
   stopping = true;
-  clearInterval(heartbeat);
-  clearInterval(follow);
-  clearTimeout(changeTimer);
+  events.close();
   botSync.close();
   workbench.close();
+  // A failed bind never owned the gateway or the engine's persisted sessions.
+  if (!server.listening) return;
   web.close();
-  for (const { res } of streams) res.end();
   codex.close();
   try { antigravity.close(); }
   finally { server.close(); }

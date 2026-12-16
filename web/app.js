@@ -1,3 +1,4 @@
+import { locale, t } from './i18n.js';
 import { messageMarkdown } from './message-markdown.mjs';
 import { stripMemoryBlocks } from './memory-protocol.mjs';
 import { insertSwarmCommand, workspaceNav } from './workspace.js';
@@ -13,10 +14,10 @@ const modelChoices = new Map();
 const listPagination = $('list-pagination');
 const imageLimit = 3 * 1024 * 1024;
 const imageType = /^image\/(jpeg|png|webp)$/;
-const messageClock = new Intl.DateTimeFormat('zh-CN', {
+const messageClock = new Intl.DateTimeFormat(locale, {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
-const messageDateTime = new Intl.DateTimeFormat('zh-CN', {
+const messageDateTime = new Intl.DateTimeFormat(locale, {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 const params = new URLSearchParams(location.search);
@@ -182,7 +183,7 @@ async function api(path, data, signal) {
   signal?.throwIfAborted();
   if (!response.ok) {
     if (response.status === 401 && path !== '/api/pair') showGate();
-    const error = new Error(result.error || '操作失败，请再试一次。');
+    const error = new Error(t(result.error) || t('操作失败，请再试一次。'));
     error.status = response.status;
     error.code = result.code;
     throw error;
@@ -208,13 +209,13 @@ function icon(name) {
 }
 
 function folderName(path) {
-  return path?.split(/[\\/]/).filter(Boolean).at(-1) ?? '本机';
+  return path?.split(/[\\/]/).filter(Boolean).at(-1) ?? t('本机');
 }
 
 function rowDate(timestamp) {
   const date = new Date(timestamp * 1000);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('zh-CN', date.toDateString() === new Date().toDateString()
+  return new Intl.DateTimeFormat(locale, date.toDateString() === new Date().toDateString()
     ? { hour: '2-digit', minute: '2-digit', hour12: false }
     : { month: 'numeric', day: 'numeric' }).format(date);
 }
@@ -257,7 +258,7 @@ function renderList() {
   const groups = new Map();
   const byStatus = grouping.value === 'status';
   if (byStatus) {
-    for (const label of ['等你处理', '进行中', '最近会话']) groups.set(label, { label, threads: [] });
+    for (const label of [t('等你处理'), t('进行中'), t('最近会话')]) groups.set(label, { label, threads: [] });
   }
   const ordered = [...state.threads].sort((left, right) =>
     right.updatedAt - left.updatedAt || left.id.localeCompare(right.id));
@@ -266,8 +267,8 @@ function renderList() {
     const project = thread.projectId ? projects.find(p => p.id === thread.projectId) :
       projects.find(p => cwd && p.roots?.some(root => projectPath(root) === cwd));
     const id = project?.id || thread.projectId || '';
-    const label = project?.name || (id ? folderName(thread.cwd) : '未分组');
-    const key = byStatus ? (thread.needsAttention ? '等你处理' : thread.status === 'active' ? '进行中' : '最近会话') : id;
+    const label = project?.name || (id ? folderName(thread.cwd) : t('未分组'));
+    const key = byStatus ? (thread.needsAttention ? t('等你处理') : thread.status === 'active' ? t('进行中') : t('最近会话')) : id;
     if (![label, thread.title, thread.cwd, thread.botName].join(' ').toLocaleLowerCase().includes(query)) continue;
     if (!groups.has(key)) groups.set(key, { label, threads: [] });
     groups.get(key).threads.push({ thread, project, projectLabel: label });
@@ -291,7 +292,7 @@ function renderList() {
       button.dataset.threadId = thread.id;
       button.setAttribute('aria-current', String(state.selected?.id === thread.id));
       const title = element('span', 'thread-title', thread.title);
-      if (readDraft(thread.id).trim()) title.prepend(element('span', 'thread-draft', '草稿'));
+      if (readDraft(thread.id).trim()) title.prepend(element('span', 'thread-draft', t('草稿')));
       const sub = element('span', 'thread-sub');
       const context = [thread.botName, byStatus && project && projectLabel,
         (!project || project.roots?.length > 1) && thread.cwd && folderName(thread.cwd)].filter(Boolean).join(' · ');
@@ -302,7 +303,7 @@ function renderList() {
       }
       sub.append(element('time', '', rowDate(thread.updatedAt)));
       if (thread.status === 'active') {
-        sub.append(element('span', 'thread-running', thread.needsAttention ? '待处理' : '执行中'));
+        sub.append(element('span', 'thread-running', thread.needsAttention ? t('待处理') : t('执行中')));
       }
       const arrow = icon('chevron-right');
       arrow.classList.add('thread-chevron');
@@ -313,9 +314,9 @@ function renderList() {
     nodes.push(group);
   }
   const unfinished = !state.listLoaded || state.listCursor;
-  const empty = query ? (unfinished ? ($('list-error').textContent ? '搜索尚未完成，请重试加载。' : '正在查找历史会话…') : '没有匹配的会话') :
-    !state.listLoaded ? '正在加载会话…' : state.archived ? '暂无归档会话' :
-    selectedAntigravity() ? '暂无 Antigravity CLI（agy）会话。桌面版会话独立存储，不在此列表。' : '暂无会话';
+  const empty = query ? (unfinished ? ($('list-error').textContent ? t('搜索尚未完成，请重试加载。') : t('正在查找历史会话…')) : t('没有匹配的会话')) :
+    !state.listLoaded ? t('正在加载会话…') : state.archived ? t('暂无归档会话') :
+    selectedAntigravity() ? t('暂无 Antigravity CLI（agy）会话。桌面版会话独立存储，不在此列表。') : t('暂无会话');
   scroller.replaceChildren(...(nodes.length ? nodes : [element('p', 'empty', empty)]), listPagination);
   scroller.scrollTop = scrollTop;
   if (anchor) {
@@ -339,10 +340,10 @@ function renderListStatus() {
   const more = Boolean(state.listCursor) || !state.listLoaded || Boolean(error);
   $('threads').setAttribute('aria-busy', String(listPending));
   $('list-more').hidden = listPending || !more;
-  $('list-more').textContent = error ? '重试加载' : query ? '继续搜索' : '加载更多';
-  $('list-status').textContent = listPending ? (query ? '正在搜索历史会话…' : '正在加载会话…') :
-    error ? (query ? '搜索尚未完成' : '') : query && more ? '正在搜索历史会话…' :
-    !more && state.threads.length ? (query ? `已搜索 ${state.threads.length} 条会话` : '已显示全部会话') : '';
+  $('list-more').textContent = error ? t('重试加载') : query ? t('继续搜索') : t('加载更多');
+  $('list-status').textContent = listPending ? (query ? t('正在搜索历史会话…') : t('正在加载会话…')) :
+    error ? (query ? t('搜索尚未完成') : '') : query && more ? t('正在搜索历史会话…') :
+    !more && state.threads.length ? (query ? `${t("已搜索")} ${state.threads.length} ${t("条会话")}` : t('已显示全部会话')) : '';
 }
 
 function cancelListRequest() {
@@ -370,7 +371,7 @@ function beginListRequest() {
 
 function resetListTimeout(request) {
   clearTimeout(request.timer);
-  request.timer = setTimeout(() => request.controller.abort(new Error('加载会话超时，请重试。')), 20000);
+  request.timer = setTimeout(() => request.controller.abort(new Error(t('加载会话超时，请重试。'))), 20000);
 }
 
 function threadListPath(cursor) {
@@ -383,7 +384,7 @@ function threadListPath(cursor) {
 
 function nextListCursor(result, seen) {
   const cursor = result.cursor ?? null;
-  if (cursor && (typeof cursor !== 'string' || seen.has(cursor))) throw new Error('会话分页没有前进，请刷新列表。');
+  if (cursor && (typeof cursor !== 'string' || seen.has(cursor))) throw new Error(t('会话分页没有前进，请刷新列表。'));
   if (cursor) seen.add(cursor);
   return cursor;
 }
@@ -504,9 +505,9 @@ function showGate() {
   connectionRetry = undefined;
   clearImageCache();
   setComputerName('');
-  $('pair-instructions').textContent = desktopPage ? '请从 Pip 菜单选择「重新连接工作台」。' :
-    remotePage ? '请在电脑控制面板打开远程访问，生成二维码并用这部手机扫码。' :
-      '输入电脑上的 Pip 显示的 8 位配对码。';
+  $('pair-instructions').textContent = desktopPage ? t('请从 Pip 菜单选择「重新连接工作台」。') :
+    remotePage ? t('请在电脑控制面板打开远程访问，生成二维码并用这部手机扫码。') :
+      t('输入电脑上的 Pip 显示的 8 位配对码。');
   const needsPin = !desktopPage && !remotePage;
   for (const item of $('pair-form').querySelectorAll('label,input,button')) item.hidden = !needsPin;
   clearInterval(presenceTimer);
@@ -536,8 +537,8 @@ function showApp() {
 function updateChatLocation() {
   const cwd = state.selected?.cwd || '';
   const project = state.bot && state.projects[state.engine].find(({ id }) => id === state.selected?.projectId);
-  const folder = state.bot && cwd ? '工作目录 ' + cwd : cwd;
-  $('cwd').textContent = project ? ['项目 ' + project.name, folder].filter(Boolean).join(' · ') : folder;
+  const folder = state.bot && cwd ? `${t('工作目录')} ` + cwd : cwd;
+  $('cwd').textContent = project ? [`${t('项目')} ` + project.name, folder].filter(Boolean).join(' · ') : folder;
   $('cwd').title = $('cwd').textContent;
 }
 
@@ -553,7 +554,7 @@ function selectPlan() {
     const date = new Date(plan.schedule.at);
     input.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0,16);
   }
-  $('plans-zone').textContent = daily ? '每天按运行 Pip 的电脑时区执行。' : '按当前设备的本地时间填写。';
+  $('plans-zone').textContent = daily ? t('每天按运行 Pip 的电脑时区执行。') : t('按当前设备的本地时间填写。');
   input.defaultValue = input.value;
   planForm.elements.enabled.checked = plan.enabled;
 }
@@ -583,7 +584,7 @@ planForm.onsubmit = async event => {
     });
     const saved = await response.json();
     if (selection !== state.selection) return;
-    if (!response.ok) throw Error(saved.error || '计划保存失败。');
+    if (!response.ok) throw Error(t(saved.error) || t('计划保存失败。'));
     state.plans = state.plans.map(item => item.id === plan.id ? saved : item);
     $('plans-dialog').close();
   } catch (error) {
@@ -618,7 +619,7 @@ function updateChatContext() {
       image.src = '.' + avatarPath;
       avatar.append(image);
     }
-    botName.replaceChildren(avatar, element('span', 'chat-bot-label', '伙伴 · ' + bot.name));
+    botName.replaceChildren(avatar, element('span', 'chat-bot-label', `${t('伙伴 ·')} ` + bot.name));
     botName.title = bot.name;
     botName.dataset.avatar = avatarPath;
     botName.dataset.avatarBackground = background;
@@ -633,7 +634,7 @@ function updateChatContext() {
 
 function setComputerName(name) {
   computerName = name;
-  $('workspace-device').textContent = name || '本机服务';
+  $('workspace-device').textContent = name || t('本机服务');
   $('workspace-device').title = name;
 }
 
@@ -658,15 +659,15 @@ function renderPermission(permission) {
   row.hidden = !permission;
   if (row.dataset.requestId !== (permission?.id ?? '')) {
     row.dataset.requestId = permission?.id ?? '';
-    $('agy-permission-title').textContent = permission?.title || 'Antigravity 请求权限';
+    $('agy-permission-title').textContent = permission?.title || t('Antigravity 请求权限');
     const details = canChoosePermission ? permission?.details : '';
     $('agy-permission-details').textContent = details || '';
     $('agy-permission-details').hidden = !details;
-    $('agy-permission-instructions').textContent = canChoosePermission ? '请选择本次工具调用的权限。' :
-      '请在运行 Pip 的电脑上打开这条会话，处理本次权限请求。';
+    $('agy-permission-instructions').textContent = canChoosePermission ? t('请选择本次工具调用的权限。') :
+      t('请在运行 Pip 的电脑上打开这条会话，处理本次权限请求。');
     const choices = canChoosePermission ? (permission?.options ?? []).map(({ id, kind }) => {
       const allow = kind === 'allow_once';
-      const button = element('button', allow ? 'primary' : 'secondary', allow ? '允许一次' : '拒绝一次');
+      const button = element('button', allow ? 'primary' : 'secondary', allow ? t('允许一次') : t('拒绝一次'));
       button.type = 'button';
       button.dataset.optionId = id;
       return button;
@@ -690,10 +691,10 @@ function renderChat(scrollDown = false) {
   const effort = choice?.effort || ((!choice?.id || choice.id === state.bot?.model) && state.bot?.effort) ||
     (modelId === state.selected.model && state.selected.effort);
   const modelButton = $('choose-model');
-  modelButton.replaceChildren(element('span', 'chat-model-name', model || '模型'));
+  modelButton.replaceChildren(element('span', 'chat-model-name', model || t('模型')));
   if (effort) modelButton.append(element('span', 'chat-effort', effortLabel(effort)));
-  const modelSummary = [model, effort && '推理等级' + effortLabel(effort)].filter(Boolean).join('，');
-  modelButton.title = '选择下一轮模型' + (modelSummary ? '，当前选择 ' + modelSummary : '');
+  const modelSummary = [model, effort && t('推理等级') + effortLabel(effort)].filter(Boolean).join('，');
+  modelButton.title = t('选择下一轮模型') + (modelSummary ? `${t('，当前选择')} ` + modelSummary : '');
   modelButton.setAttribute('aria-label', modelButton.title);
   modelButton.hidden = selectedArchived() || (antigravity && state.hasModelOptions === false);
   modelButton.disabled = historyUnavailable || state.sending || (antigravity && state.hasModelOptions === null);
@@ -704,18 +705,18 @@ function renderChat(scrollDown = false) {
   const status = state.run;
   const canSteer = !antigravity && status?.status === 'inProgress' && Boolean(status.turnId);
   const permission = antigravity && isRunning(status) ? status.permission : null;
-  $('run-status').textContent = status?.error || (permission ? '等待 Antigravity 权限确认' : '') || status?.notice ||
+  $('run-status').textContent = t(status?.error) || (permission ? t('等待 Antigravity 权限确认') : '') || t(status?.notice) ||
     (antigravity && isRunning(status) && status.progress) ||
-    (busy ? (status?.status === 'starting' ? '正在连接 ' + engineNames[state.engine] + '…' :
-      (state.steered ? '已提交补充指令，' : '') + actor + ' 正在处理…') :
-      status?.status === 'interrupted' ? '本轮已停止，可在这条会话继续发送。' : '');
+    (busy ? (status?.status === 'starting' ? `${t('正在连接')} ` + engineNames[state.engine] + '…' :
+      (state.steered ? t('已提交补充指令，') : '') + actor + ` ${t('正在处理…')}`) :
+      status?.status === 'interrupted' ? t('本轮已停止，可在这条会话继续发送。') : '');
   $('run-status').hidden = !$('run-status').textContent;
   $('run-status').classList.toggle('working', busy);
   $('composer').hidden = selectedArchived();
   $('swarm-tools').hidden = !antigravity || historyUnavailable || !state.selected.availableCommands?.includes('swarm');
   $('insert-swarm').disabled = state.sending;
   $('archived-note').hidden = !selectedArchived();
-  const sendLabel = state.sending ? '发送中' : canSteer ? '补充' : '发送';
+  const sendLabel = state.sending ? t('发送中') : canSteer ? t('补充') : t('发送');
   const showSendIcon = !state.sending && !canSteer;
   $('send-label').textContent = sendLabel;
   $('send-label').hidden = showSendIcon;
@@ -725,7 +726,7 @@ function renderChat(scrollDown = false) {
   $('send').disabled = historyUnavailable || state.sending || state.stopping || state.readingImages || (busy && !canSteer);
   $('attach-image').disabled = historyUnavailable || state.sending || state.readingImages || state.attachments.length >= 3;
   $('attach-image').hidden = !canAttachImage();
-  const messageLabel = canSteer ? '补充本轮指令' : '发送消息给 ' + actor;
+  const messageLabel = canSteer ? t('补充本轮指令') : `${t('发送消息给')} ` + actor;
   $('message').placeholder = messageLabel;
   $('message').setAttribute('aria-label', messageLabel);
   $('stop').hidden = !isRunning(status);
@@ -758,7 +759,7 @@ function renderChat(scrollDown = false) {
   }
   const nodes = messages.map(message => renderMessage(message, actor));
   $('messages').replaceChildren(...(nodes.length ? nodes
-    : [element('p', 'empty', state.chatLoading ? '正在读取会话…' : historyUnavailable ? '未能读取会话' : '还没有消息')]));
+    : [element('p', 'empty', state.chatLoading ? t('正在读取会话…') : historyUnavailable ? t('未能读取会话') : t('还没有消息'))]));
   if (scrollDown || nearEnd) scroller.scrollTop = scroller.scrollHeight;
   watchThumbnails();
 }
@@ -784,21 +785,21 @@ function openOriginal(src, alt) {
   image.alt = alt;
   image.decoding = 'async';
   image.hidden = true;
-  status.textContent = '正在加载原图…';
+  status.textContent = t('正在加载原图…');
   image.addEventListener('load', () => {
     if (!image.isConnected) return;
     image.hidden = false;
     status.textContent = '';
   }, { once: true });
   image.addEventListener('error', () => {
-    if (image.isConnected) status.textContent = '原图加载失败，请关闭后重试。';
+    if (image.isConnected) status.textContent = t('原图加载失败，请关闭后重试。');
   }, { once: true });
   $('image-viewer-body').replaceChildren(image);
   dialog.showModal();
   void loadMessageImage(image, src);
 }
 
-function messageImage(src, alt = '消息图片') {
+function messageImage(src, alt = t('消息图片')) {
   const stored = /^\/api\/images\/[a-f0-9]{64}\.(jpeg|png|webp|gif)$/.test(src);
   if (!stored && src !== '/pip.png' && !/^data:image\/(jpeg|png|webp);base64,/.test(src)) {
     return element('span', '', alt);
@@ -806,8 +807,8 @@ function messageImage(src, alt = '消息图片') {
   if (src.startsWith('/')) src = '.' + src;
   const button = element('button', 'secondary message-media');
   button.type = 'button';
-  button.setAttribute('aria-label', '查看原图：' + alt);
-  const label = element('span', '', '查看原图');
+  button.setAttribute('aria-label', t('查看原图：') + alt);
+  const label = element('span', '', t('查看原图'));
   const image = element('img', 'message-image');
   image.alt = '';
   image.decoding = 'async';
@@ -816,7 +817,7 @@ function messageImage(src, alt = '消息图片') {
   image.dataset.thumbnail = thumbnail;
   let retried = false;
   image.addEventListener('error', () => {
-    label.textContent = '预览加载失败，点此查看原图';
+    label.textContent = t('预览加载失败，点此查看原图');
     if (!stored || retried) return;
     retried = true;
     setTimeout(() => {
@@ -844,12 +845,12 @@ function renderMarkdown(content, text, imageSources) {
     for (const link of template.content.querySelectorAll('a[href]')) {
       const href = link.getAttribute('href');
       if (imageSources && Object.hasOwn(imageSources, href) && !link.querySelector('img'))
-        link.replaceWith(messageImage(imageSources[href], link.textContent || '消息图片'));
+        link.replaceWith(messageImage(imageSources[href], link.textContent || t('消息图片')));
     }
     for (const image of images) {
       const source = image.getAttribute('src');
       const reference = imageSources && Object.hasOwn(imageSources, source) ? imageSources[source] : source;
-      image.replaceWith(messageImage(reference, image.alt || '消息图片'));
+      image.replaceWith(messageImage(reference, image.alt || t('消息图片')));
     }
     content.classList.remove('plain-message');
     content.replaceChildren(template.content);
@@ -885,10 +886,10 @@ function renderMessage(message, actor) {
   const date = new Date(message.timestamp ?? NaN);
   let stamp;
   if (Number.isNaN(date.getTime())) {
-    stamp = element('span', 'message-time', '时间未知');
+    stamp = element('span', 'message-time', t('时间未知'));
   } else {
     const format = date.toDateString() === new Date().toDateString() ? messageClock : messageDateTime;
-    stamp = element('time', 'message-time', (message.approximateTime ? '约 ' : '') + format.format(date));
+    stamp = element('time', 'message-time', (message.approximateTime ? `${t('约')} ` : '') + format.format(date));
     stamp.dateTime = date.toISOString();
   }
   row.append(bubble, stamp);
@@ -906,7 +907,7 @@ function renderAttachments() {
     image.alt = attachment.name;
     const remove = element('button', 'attachment-remove icon-button');
     remove.type = 'button';
-    remove.setAttribute('aria-label', '移除图片');
+    remove.setAttribute('aria-label', t('移除图片'));
     remove.append(icon('x'));
     remove.addEventListener('click', () => {
       state.attachments = state.attachments.filter((item) => item !== attachment);
@@ -927,7 +928,7 @@ async function compressImage(file) {
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    throw new Error('无法读取这张图片，请重新选择。');
+    throw new Error(t('无法读取这张图片，请重新选择。'));
   }
   const canvas = document.createElement('canvas');
   try {
@@ -952,7 +953,7 @@ async function compressImage(file) {
       const compressed = await encodeImage(canvas, 'image/jpeg');
       if (compressed?.type === 'image/jpeg' && compressed.size <= imageLimit) return compressed;
     }
-    throw new Error('图片压缩后仍超过 3 MB，请裁剪后重试。');
+    throw new Error(t('图片压缩后仍超过 3 MB，请裁剪后重试。'));
   } finally {
     bitmap.close();
     canvas.width = canvas.height = 0;
@@ -964,7 +965,7 @@ async function readAttachment(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve({ name: file.name, url: reader.result });
-    reader.onerror = () => reject(new Error('读取图片失败，请重试。'));
+    reader.onerror = () => reject(new Error(t('读取图片失败，请重试。')));
     reader.readAsDataURL(image);
   });
 }
@@ -972,11 +973,11 @@ async function readAttachment(file) {
 async function addAttachments(files) {
   if (!files.length || !canAttachImage() || state.readingImages || state.sending) return;
   if (state.attachments.length + files.length > 3) {
-    $('chat-error').textContent = '每条消息最多发送 3 张图片。';
+    $('chat-error').textContent = t('每条消息最多发送 3 张图片。');
     return;
   }
   if (files.some((file) => !imageType.test(file.type))) {
-    $('chat-error').textContent = '请选择 JPG、PNG 或 WebP 图片。';
+    $('chat-error').textContent = t('请选择 JPG、PNG 或 WebP 图片。');
     return;
   }
   const selection = state.selection;
@@ -1193,7 +1194,7 @@ function updateListControls() {
   $('codex-filters').hidden = antigravity;
   $('recent').setAttribute('aria-pressed', String(!state.archived));
   $('archived').setAttribute('aria-pressed', String(state.archived));
-  const searchLabel = state.archived ? '搜索全部归档会话' : antigravity ? '搜索全部 Antigravity 会话' : '搜索全部最近会话';
+  const searchLabel = state.archived ? t('搜索全部归档会话') : antigravity ? t('搜索全部 Antigravity 会话') : t('搜索全部最近会话');
   $('thread-search').placeholder = searchLabel;
   $('thread-search').setAttribute('aria-label', searchLabel);
   $('codex-blank').hidden = antigravity;
@@ -1323,7 +1324,7 @@ $('refresh').addEventListener('click', async (event) => {
   const feedback = $('refresh-status');
   clearTimeout(refreshFeedbackTimer);
   button.disabled = true;
-  feedback.textContent = '正在刷新…';
+  feedback.textContent = t('正在刷新…');
 
   const selection = state.selection;
   const list = refreshList(false, true);
@@ -1341,7 +1342,7 @@ $('refresh').addEventListener('click', async (event) => {
   }
   const chatFailed = chatResult.status === 'rejected' && selection === state.selection;
   if (chatFailed) $('chat-error').textContent = chatResult.reason.message;
-  feedback.textContent = listResult.status === 'rejected' || chatFailed ? '刷新失败' : '已刷新';
+  feedback.textContent = listResult.status === 'rejected' || chatFailed ? t('刷新失败') : t('已刷新');
   refreshFeedbackTimer = setTimeout(() => { feedback.textContent = ''; }, 2500);
 });
 
@@ -1361,7 +1362,7 @@ async function openNewDialog() {
   const select = $('project');
   const active = () => load === projectLoad && dialog.open;
   select.disabled = true;
-  select.replaceChildren(new Option('正在读取项目…', ''));
+  select.replaceChildren(new Option(t('正在读取项目…'), ''));
   $('workspace').disabled = true;
   $('new-create').disabled = true;
   $('new-error').textContent = '';
@@ -1370,11 +1371,11 @@ async function openNewDialog() {
   try {
     ({ projects } = await api(projectsPath(engine)));
   } catch {
-    if (active()) $('new-error').textContent = '项目列表读取失败，请关闭后重新打开。';
+    if (active()) $('new-error').textContent = t('项目列表读取失败，请关闭后重新打开。');
   }
   if (!active()) return;
   state.projects[engine] = projects;
-  select.replaceChildren(new Option('未分组', ''), ...projects.map(({ id, name }) => new Option(name, id)));
+  select.replaceChildren(new Option(t('未分组'), ''), ...projects.map(({ id, name }) => new Option(name, id)));
   updateWorkspaceOptions();
   select.disabled = false;
   $('workspace').disabled = false;
@@ -1447,7 +1448,7 @@ $('choose-model').addEventListener('click', async () => {
   option.onchange = null;
   $('model-effort-label').hidden = effort.hidden = effort.disabled = true;
   effortHint.hidden = true;
-  option.replaceChildren(new Option('正在读取模型…', ''));
+  option.replaceChildren(new Option(t('正在读取模型…'), ''));
   option.disabled = apply.disabled = true;
   dialog.showModal();
   try {
@@ -1464,9 +1465,9 @@ $('choose-model').addEventListener('click', async () => {
     const botModel = state.bot?.model;
     const defaultId = botModel || result.current;
     const defaultModel = result.models.find(({ id }) => id === defaultId)?.name ?? defaultId;
-    const defaultOption = botModel ? '使用伙伴默认模型' : selectedAntigravity() ? '跟随 Antigravity' : '沿用当前模型';
-    $('model-current').textContent = botModel ? '伙伴默认使用 ' + defaultModel + '。手动选择仅覆盖下一轮。' :
-      defaultModel ? '沿用会话模型 ' + defaultModel : selectedAntigravity() ? '使用 Antigravity 的默认模型' : '使用电脑的默认模型';
+    const defaultOption = botModel ? t('使用伙伴默认模型') : selectedAntigravity() ? t('跟随 Antigravity') : t('沿用当前模型');
+    $('model-current').textContent = botModel ? `${t('伙伴默认使用')} ` + defaultModel + t('。手动选择仅覆盖下一轮。') :
+      defaultModel ? `${t('沿用会话模型')} ` + defaultModel : selectedAntigravity() ? t('使用 Antigravity 的默认模型') : t('使用电脑的默认模型');
     option.replaceChildren(new Option(defaultOption, ''),
       ...result.models.map(({ id, name }) => new Option(name, id)));
     option.value = modelChoices.get(id)?.id ?? '';
@@ -1477,17 +1478,17 @@ $('choose-model').addEventListener('click', async () => {
       const levels = model?.supportedReasoningEfforts ?? [];
       const botEffort = (!option.value || option.value === botModel) && state.bot?.effort;
       const inherited = levels.includes(botEffort) ? botEffort : modelId === result.current ? result.currentEffort : null;
-      const label = inherited && levels.includes(inherited) ? '沿用设置（' + effortLabel(inherited) + '）' : '跟随模型设置';
+      const label = inherited && levels.includes(inherited) ? t('沿用设置（') + effortLabel(inherited) + '）' : t('跟随模型设置');
       effort.replaceChildren(new Option(label, ''), ...orderedEfforts(levels).map(level => {
-        const text = effortLabel(level) + (level === model.defaultReasoningEffort ? '（模型默认）' : '');
+        const text = effortLabel(level) + (level === model.defaultReasoningEffort ? t('（模型默认）') : '');
         return new Option(text, level);
       }));
       effort.value = levels.includes(selected) ? selected : '';
       $('model-effort-label').hidden = effort.hidden = effort.disabled = !levels.length;
       effortHint.textContent = !modelId && result.models.some(m => m.supportedReasoningEfforts?.length)
-        ? '选择具体模型后可设置推理等级。'
+        ? t('选择具体模型后可设置推理等级。')
         : selectedAntigravity() && model && !Array.isArray(model.supportedReasoningEfforts) && modelId !== result.current
-          ? '使用此模型后可查看它支持的推理等级。' : '';
+          ? t('使用此模型后可查看它支持的推理等级。') : '';
       effortHint.hidden = !effortHint.textContent;
     }
     option.onchange = () => updateEffort();
@@ -1515,8 +1516,8 @@ $('model-form').addEventListener('submit', (event) => {
 $('actions').addEventListener('click', () => {
   if (!state.selected || selectedAntigravity()) return;
   $('name').value = state.selected.title.slice(0, 160);
-  $('manage-project-path').textContent = state.selected.cwd || '未记录';
-  $('archive-action').textContent = selectedArchived() ? '恢复' : '归档';
+  $('manage-project-path').textContent = state.selected.cwd || t('未记录');
+  $('archive-action').textContent = selectedArchived() ? t('恢复') : t('归档');
   $('manage-error').textContent = '';
   $('manage-dialog').showModal();
 });
@@ -1554,11 +1555,11 @@ let usageClock;
 
 function quotaResetLabel(resetAt) {
   const minutes = Math.ceil((Date.parse(resetAt) - Date.now()) / 60000);
-  if (minutes <= 0) return '已到重置时间，请刷新额度';
+  if (minutes <= 0) return t('已到重置时间，请刷新额度');
   const hours = Math.floor(minutes / 60);
-  if (hours >= 24) return Math.floor(hours / 24) + ' 天 ' + hours % 24 + ' 小时后重置';
-  if (hours) return hours + ' 小时 ' + minutes % 60 + ' 分钟后重置';
-  return minutes + ' 分钟后重置';
+  if (hours >= 24) return Math.floor(hours / 24) + ` ${t('天')} ` + hours % 24 + ` ${t('小时后重置')}`;
+  if (hours) return hours + ` ${t('小时')} ` + minutes % 60 + ` ${t('分钟后重置')}`;
+  return minutes + ` ${t('分钟后重置')}`;
 }
 
 function renderUsage() {
@@ -1568,10 +1569,10 @@ function renderUsage() {
     const weeklyExhausted = group.buckets.some(bucket => bucket.window === 'weekly' && bucket.exhausted);
     for (const bucket of group.buckets) {
       const row = element('div', 'quota-row');
-      row.append(element('span', '', bucket.window === 'weekly' ? '每周剩余' : '5 小时剩余'),
-        element('strong', bucket.exhausted ? 'exhausted' : '', bucket.percent === null ? '未知' : bucket.percent + '%'));
+      row.append(element('span', '', bucket.window === 'weekly' ? t('每周剩余') : t('5 小时剩余')),
+        element('strong', bucket.exhausted ? 'exhausted' : '', bucket.percent === null ? t('未知') : bucket.percent + '%'));
       if (bucket.disabled) {
-        row.append(element('small', '', weeklyExhausted && bucket.window === '5h' ? '周额度已用完，当前受每周上限限制' : '此额度窗口当前不适用'));
+        row.append(element('small', '', weeklyExhausted && bucket.window === '5h' ? t('周额度已用完，当前受每周上限限制') : t('此额度窗口当前不适用')));
       }
       if (bucket.resetAt) {
         const reset = element('small', '', quotaResetLabel(bucket.resetAt) + ' · ' + messageDateTime.format(new Date(bucket.resetAt)));
@@ -1589,13 +1590,13 @@ async function refreshUsage() {
   const controller = usageRequest = new AbortController();
   const status = $('agy-usage-status');
   $('agy-usage-refresh').disabled = true;
-  status.textContent = '正在查询额度…';
+  status.textContent = t('正在查询额度…');
   try {
     usageSnapshot = await api('/api/workbench/antigravity-usage', undefined, controller.signal);
     renderUsage();
-    status.textContent = usageSnapshot.groups.length ? '更新于 ' + messageDateTime.format(usageSnapshot.updatedAt) : '当前账号未返回额度窗口。';
+    status.textContent = usageSnapshot.groups.length ? `${t('更新于')} ` + messageDateTime.format(usageSnapshot.updatedAt) : t('当前账号未返回额度窗口。');
   } catch (error) {
-    if (!controller.signal.aborted) status.textContent = (usageSnapshot ? '显示上次查询结果。' : '') + error.message;
+    if (!controller.signal.aborted) status.textContent = (usageSnapshot ? t('显示上次查询结果。') : '') + error.message;
   } finally {
     if (usageRequest === controller) {
       usageRequest = undefined;
@@ -1815,7 +1816,7 @@ setInterval(() => {
 
 if (remotePage) {
   if (window.isSecureContext && 'serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(error => console.warn('远程应用注册失败', error));
+    navigator.serviceWorker.register('./sw.js').catch(error => console.warn(t('远程应用注册失败'), error));
   }
 }
 async function connectApp() {
@@ -1832,10 +1833,10 @@ async function connectApp() {
   } catch (error) {
     if (error.status === 401) { $('pair-error').textContent = ''; return; }
     if ((remotePage || desktopPage) && (!error.status || error.status >= 500 || error.status === 429)) {
-      $('pair-instructions').textContent = '暂时连不上电脑，正在等待重新连接…';
+      $('pair-instructions').textContent = t('暂时连不上电脑，正在等待重新连接…');
       connectionRetry = setTimeout(() => { if (!document.hidden) void connectApp(); }, 3000);
     } else {
-      $('pair-instructions').textContent = '暂时连不上电脑，请确认 Pip 已启动后重试。';
+      $('pair-instructions').textContent = t('暂时连不上电脑，请确认 Pip 已启动后重试。');
     }
     $('pair-error').textContent = error.message;
   }

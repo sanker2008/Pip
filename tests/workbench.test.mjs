@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -8,6 +8,7 @@ import sharp from 'sharp';
 import { HttpError } from '../lib/conversations.mjs';
 import { ImageStore } from '../lib/images.mjs';
 import { Workbench } from '../lib/workbench.mjs';
+import { RunAlerts } from '../lib/run-alerts.mjs';
 
 class Threads {
   threads = new Map();
@@ -80,6 +81,9 @@ test('rooms isolate Bot threads, share peer replies, and queue follow-ups once a
   await work.tick();
   await work.tick();
   const summary = threads.sends.at(-1);
+  for (const send of threads.sends.filter(send => send.prompt.includes('你是'))) {
+    assert.equal(send.prompt.split('分别提出建议').length - 1, 1);
+  }
   assert.match(summary.prompt,/美术的意见/);
   assert.match(summary.prompt,/编剧的意见/);
   assert.doesNotMatch(summary.prompt,/私聊内容/);
@@ -92,6 +96,32 @@ test('rooms isolate Bot threads, share peer replies, and queue follow-ups once a
   assert.match(last.prompt,/你是美术/);
   assert.equal(threads.sends.length,5);
   assert.equal(restored.snapshot().rooms[0].messages.length,2);
+});
+
+test('room follow-ups send recent peer replies and restore older context when a thread is replaced', async t => {
+  const { api, bot, work, threads } = await setup(t);
+  const peer = await api('POST', '/bots', { name: '美术' });
+  const room = await api('POST', '/rooms', { title: '设计', botIds: [bot.id, peer.id] });
+  const send = async (botId, text, result) => {
+    await api('POST', '/rooms/' + room.id + '/messages', { botId, text, clientId: randomUUID() });
+    await work.tick();
+    const sent = threads.sends.at(-1);
+    Object.assign(sent.turn, { status: 'completed', messages: [{ role: 'assistant', text: result }] });
+    await work.tick();
+    return sent;
+  };
+  await send(bot.id, '最早的要求', '最早的交付');
+  await send(bot.id, '第二轮要求', '第二轮交付');
+  const newcomer = await send(peer.id, '画一张图', '美术新稿');
+  assert.match(newcomer.prompt, /最早的交付/);
+  const next = await send(bot.id, '审阅新稿', '已审阅');
+  assert.doesNotMatch(next.prompt, /最早的要求|最早的交付/);
+  assert.match(next.prompt, /美术新稿/);
+  threads.threads.get(next.id).archived = true;
+  const rebound = await send(bot.id, '回顾项目', '已回顾');
+  assert.notEqual(rebound.id, next.id);
+  assert.match(rebound.prompt, /最早的交付/);
+  assert.match(rebound.prompt, /美术新稿/);
 });
 
 test('room swarm discovery and dispatch use the same targeted Antigravity thread', async t => {
@@ -162,7 +192,7 @@ test('coordinated rooms assign work across engines, ask once, and finish before 
   const [planning] = runs('planning');
   assert.equal(planning.botId, coordinator.id);
   assert.equal(planning.status, 'running');
-  assert.match(threads.sends[0].prompt, /准备新品开场片/);
+  assert.equal(threads.sends[0].prompt.split(goal.text).length - 1, 1);
   complete(threads.sends[0], JSON.stringify({ assignments: [
     { botId: artist.id, task: '选择开场主色' },
     { botId: editor.id, task: '设计三秒卡点' },
@@ -370,6 +400,59 @@ test('invalid Bot background colors reject the entire create or edit without cha
   assert.deepEqual(new Workbench(options).snapshot(), before);
 });
 
+test('tray alerts follow committed task results and distinct permission requests without leaking content', async t => {
+  const { options, threads, bot } = await setup(t);
+  const file = join(options.workspace, 'alerts.json');
+  const work = new Workbench({ ...options, alerts: new RunAlerts(file) });
+  const read = async () => JSON.parse(await readFile(file, 'utf8')).items;
+  const task = await work.request('POST', '/api/workbench/tasks', {
+    botId: bot.id, title: 'secret title', prompt: 'secret prompt',
+  });
+  await work.tick();
+  const { turn } = threads.sends[0];
+  turn.permission = { id: 'first', details: 'secret permission' };
+  await work.tick();
+  await work.tick();
+  const items = await read();
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, task.runId);
+  assert.equal(items[0].kind, 'waiting');
+  assert.equal(items[0].sequence, 1);
+  assert.doesNotMatch(JSON.stringify(items), /secret|first/);
+  turn.permission.id = 'second';
+  await work.tick();
+  assert.deepEqual((await read()).map(item => item.sequence), [2]);
+  delete turn.permission;
+  await work.tick();
+  assert.deepEqual(await read(), []);
+  turn.status = 'completed';
+  await work.tick();
+  await work.tick();
+  assert.deepEqual((await read()).map(item => item.kind), ['completed']);
+  await work.request('POST', '/api/workbench/tasks/' + task.id + '/run');
+  await work.tick();
+  threads.sends[1].turn.status = 'failed';
+  await work.tick();
+  assert.deepEqual((await read()).map(item => item.kind), ['completed', 'failed']);
+});
+
+test('room notifications wait for the final review and never mask a failed member', async t => {
+  const { options } = await setup(t);
+  const file = join(options.workspace, 'alerts.json');
+  const alerts = new RunAlerts(file);
+  const member = { id: randomUUID(), roomId: 'r', messageId: 'm', status: 'completed' };
+  const review = { ...member, id: randomUUID(), status: 'queued' };
+  alerts.update(member, [member, review]);
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
+  review.status = 'completed';
+  alerts.update(review, [member, review]);
+  const failed = { ...member, id: randomUUID(), messageId: 'next', status: 'failed' };
+  const summary = { ...failed, id: randomUUID(), status: 'completed' };
+  alerts.update(failed, [failed, summary]);
+  alerts.update(summary, [failed, summary]);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).items.map(item => item.id), [review.id, failed.id]);
+});
+
 test('Antigravity work resolves its own project, exposes permission waiting and reconciles through the same engine', async t => {
   const { options, threads, bot: codex } = await setup(t);
   const antigravity = new Threads();
@@ -396,12 +479,14 @@ test('Antigravity work resolves its own project, exposes permission waiting and 
   await work.tick();
   assert.equal(threads.sends.length, 1);
   call.turn.permission = { id: 'one', details: 'desktop only' };
+  assert.deepEqual(work.activity(), { running: 1, queued: 0, waiting: 1 });
   const waiting = work.snapshot().runs.find(run => run.id === task.runId);
   assert.equal(waiting.waitingForPermission, true);
   assert.equal(waiting.permission, undefined);
   await api('POST', '/runs/' + task.runId + '/stop');
   assert.deepEqual(antigravity.stopped, [call.turn.id]);
   await work.tick();
+  assert.deepEqual(work.activity(), { running: 1, queued: 0, waiting: 0 });
   assert.equal(work.snapshot().runs.find(run => run.id === task.runId).status, 'interrupted');
 });
 
@@ -522,6 +607,105 @@ test('a busy chat queues work without steering; separate bindings can execute co
   assert.equal(threads.sends.length, 3);
   assert.equal(threads.sends[2].id, active.threadId);
   assert.deepEqual(threads.stopped, [active.turnId]);
+});
+
+test('acknowledged work tolerates a lagging history page and recovers without sending twice', async t => {
+  const { task, threads, work, options, clock } = await setup(t);
+  await task();
+  await work.tick();
+  work.close();
+  const restored = new Workbench(options);
+  const { turn } = threads.sends[0];
+  threads.run = () => null;
+  const read = threads.read.bind(threads);
+  threads.read = async () => ({ turns: [], cursor: null });
+  await restored.tick();
+  assert.equal(restored.snapshot().runs[0].status, 'running');
+  Object.assign(turn, { status: 'completed', messages: [{ role: 'assistant', text: 'done' }] });
+  threads.read = read;
+  clock.value += 5000;
+  await restored.tick();
+  assert.equal(new Workbench(options).snapshot().runs[0].result, 'done');
+  assert.equal(threads.sends.length, 1);
+});
+
+test('two complete history misses interrupt an acknowledged run, without resubmission', async t => {
+  const { task, threads, work, clock } = await setup(t);
+  await task();
+  await work.tick();
+  threads.run = () => null;
+  threads.read = async () => ({ turns: [], cursor: null });
+  await work.tick();
+  await work.tick();
+  assert.equal(work.snapshot().runs[0].status, 'running');
+  clock.value += 5000;
+  await work.tick();
+  assert.equal(work.snapshot().runs[0].status, 'interrupted');
+  assert.equal(threads.sends.length, 1);
+});
+
+test('a delayed binding cannot commit to a closed store after a restart', async t => {
+  const { api, bot, work, threads, options } = await setup(t);
+  const gate = Promise.withResolvers();
+  threads.create = () => gate.promise;
+  const pending = api('POST', '/bindings', { botId: bot.id });
+  work.close();
+  const next = new Workbench(options);
+  await next.request('POST', '/api/workbench/bots', { name: 'New' });
+  gate.resolve({ id: randomUUID(), cwd: options.workspace });
+  await assert.rejects(pending, { status: 503 });
+  const saved = new Workbench(options).snapshot();
+  assert.equal(saved.bots.length, 2);
+  assert.equal(saved.bindings.length, 0);
+});
+
+test('a late history error cannot overwrite a newer instance after shutdown', async t => {
+  const { task, threads, work, options } = await setup(t);
+  await task();
+  await work.tick();
+  const gate = Promise.withResolvers();
+  threads.run = () => null;
+  threads.read = () => gate.promise;
+  const pending = work.tick();
+  work.close();
+  const next = new Workbench(options);
+  await next.request('POST', '/api/workbench/bots', { name: 'New' });
+  const saved = await readFile(options.file, 'utf8');
+  gate.reject(new HttpError(404, 'missing'));
+  await pending;
+  assert.equal(await readFile(options.file, 'utf8'), saved);
+});
+
+test('failed recovery writes are reported and never publish an uncommitted result', async t => {
+  const { task, threads, work, options, clock } = await setup(t);
+  await task();
+  await work.tick();
+  threads.run = () => null;
+  threads.sends[0].turn.status = 'completed';
+  const saved = await readFile(options.file, 'utf8');
+  const blocked = options.file + '.' + process.pid + '.tmp';
+  await mkdir(blocked);
+  await assert.rejects(work.tick(), error => ['EISDIR', 'EPERM', 'ERR_FS_EISDIR'].includes(error.code));
+  assert.equal(work.snapshot().runs[0].status, 'running');
+  assert.equal(await readFile(options.file, 'utf8'), saved);
+  await rmdir(blocked);
+  clock.value += 5000;
+  await work.tick();
+  assert.equal(new Workbench(options).snapshot().runs[0].status, 'completed');
+  assert.equal(threads.sends.length, 1);
+});
+
+test('a missing room attachment after restart never degrades to a partial prompt', async t => {
+  const { api, bot, options, threads, work } = await setup(t);
+  const room = await api('POST', '/rooms', { title: 'Review', botIds: [bot.id] });
+  options.imageStore.store = () => ({ src: '/api/images/missing.png' });
+  await api('POST', '/rooms/' + room.id + '/messages', { clientId: 'lost', text: 'Review', images: ['image'] });
+  work.close();
+  const restored = new Workbench(options);
+  await restored.tick();
+  assert.equal(threads.sends.length, 0);
+  assert.equal(restored.snapshot().runs[0].status, 'failed');
+  assert.match(restored.snapshot().runs[0].error, /附件/);
 });
 
 test('an uncertain dispatch is surfaced after restart and never submitted twice', async t => {
@@ -673,6 +857,29 @@ test('many simultaneously due roles stay queued until capacity frees, even with 
   assert.equal(threads.sends.length, 6);
   assert.equal(new Set(threads.sends.map(row => row.prompt)).size, 6);
 });
+
+for (const action of ['stop', 'close']) {
+  test(`${action} during attachment loading prevents engine submission`, async t => {
+    const { api, bot, work, threads, options } = await setup(t);
+    const room = await api('POST', '/rooms', { title: 'Review', botIds: [bot.id] });
+    const start = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    options.imageStore.store = () => ({ src: '/api/images/test.png' });
+    options.imageStore.read = async () => {
+      start.resolve();
+      return gate.promise;
+    };
+    await api('POST', '/rooms/' + room.id + '/messages', { clientId: 'slow', images: ['image'] });
+    const tick = work.tick();
+    await start.promise;
+    if (action === 'close') work.close();
+    else await api('POST', '/runs/' + work.snapshot().runs[0].id + '/stop');
+    gate.resolve({ type: 'image/png', bytes: Buffer.from('image') });
+    await tick;
+    assert.equal(threads.sends.length, 0);
+    assert.equal(work.snapshot().runs[0].status, action === 'close' ? 'queued' : 'interrupted');
+  });
+}
 
 test('cancelling while a slow binding is being created never submits a turn', async t => {
   const { api, work, threads, task } = await setup(t);

@@ -18,10 +18,15 @@ npm start -- --host 127.0.0.1 --port 18766 --workspace .
 | 环节 | 入口与职责 |
 | --- | --- |
 | 会话页面 | [`web/app.js`](../web/app.js) 根据当前引擎加载列表。会话内用 SSE 接收完整运行状态和增量补丁。草稿按会话 ID 保存，页面刷新后可恢复。 |
-| HTTP 路由 | [`server.mjs`](../server.mjs) 的 `/api/threads` 和 `/api/projects` 用 `engine=antigravity` 选择 Antigravity，缺省选择 Codex。带会话 ID 的操作与 `/api/events` 按 ID 路由，Pip 的 Antigravity ID 带 `agy-` 前缀。 |
+| HTTP 路由 | [`server.mjs`](../server.mjs) 负责服务装配、来源检查、认证和本机控制。认证后分别进入[会话与项目路由](../lib/thread-routes.mjs)或[工作台与交付文件路由](../lib/workbench-routes.mjs)。请求体解析、大小限制和响应压缩由 [http-json](../lib/http-json.mjs) 处理。 |
+| 引擎选择 | [Engines](../lib/engines.mjs) 统一会话列表、项目和执行器选择。`/api/threads` 和 `/api/projects` 未指定引擎时使用 Codex；未知引擎不回退。带会话 ID 的操作与 `/api/events` 按 ID 路由，Antigravity ID 带 `agy-` 前缀。 |
+| 会话实时事件 | [`RunEvents`](../lib/run-events.mjs) 管理 SSE 连接、心跳、背压和引擎订阅。相同会话共享跟踪，每个连接独立保存权限过滤后的快照。消息删除或重排时发送完整 `run`；最后一个连接断开时释放跟踪。 |
+| 头像资源 | [`avatar-catalog.js`](../web/avatar-catalog.js) 只定义共享路径和背景校验，不依赖 DOM 或翻译模块。网关与中继按目录提供资源，后端统一通过 [`readPreset`](../lib/avatar-assets.mjs) 异步读取白名单内的文件。 |
 | Codex | [`lib/conversations.mjs`](../lib/conversations.mjs) 通过 [`lib/codex.mjs`](../lib/codex.mjs) 接入共享 App Server。App Server 管理会话、项目与历史。正在生成时，实时运行状态与分页历史分别读取，首轮历史尚未写入时仍可接收 SSE。 |
 | Antigravity | [`lib/agy-acp.mjs`](../lib/agy-acp.mjs) 启动官方 `agy acp` 并经标准输入输出交换 JSON-RPC。[`lib/agy-conversations.mjs`](../lib/agy-conversations.mjs) 保存 Pip 会话与 ACP 会话 ID 的对应关系。重启后优先用 `session/resume`，根据 CLI 声明的能力也可用 `session/load`。模型和图片能力取自 ACP，权限选择仅在 Pip 本机桌面会话中提供。 |
-| Bot 派工 | [`lib/workbench.mjs`](../lib/workbench.mjs) 按 Bot、项目和工作目录复用会话。任务带独立的运行 ID。重启后用已记录的轮次或客户端消息 ID 对账，提交结果未知时保留状态供核对，避免重复派工。 |
+| 工作台 | [Workbench](../lib/workbench.mjs) 负责会话绑定、请求分发及快照。[Bot 管理](../lib/workbench-bots.mjs) 处理资料与跨设备版本合并；[群聊协调](../lib/workbench-rooms.mjs) 处理分工、追问、总结与上下文。 |
+| Bot 派工 | [调度器](../lib/workbench-scheduler.mjs) 管理排队、并发、派发和恢复。重启后按轮次 ID 或客户端消息 ID 对账，不自动重发。已确认的轮次需连续两次完整遍历都找不到才标记中断；临时读取错误不计作缺失。附件无法读取时不提交残缺的任务。 |
+| 持久化 | [WorkbenchState](../lib/workbench-state.mjs) 保留 v1 格式。普通编辑和同步合并都先刷写临时文件、原子替换，再更新内存。写入失败不发布新状态，关闭后拒绝迟到的提交。损坏的数据不会自动清空或回滚到可能重复派发任务的旧快照。 |
 | Bot 同步 | [`lib/bot-sync.mjs`](../lib/bot-sync.mjs) 使用本地同步密钥派生凭据和 AES-256-GCM 密钥，仅同步 Bot 身份、勾选技能、头像和 `scope: "bot"` 通用记忆到自建中继的 `/link/sync/<vaultId>` 端点（[`relay/server.mjs`](../relay/server.mjs)）。 |
 | 桌面交接 | [Pip Desktop Sidecar](../integrations/antigravity-sidecar/README.md) 将首条消息交给绑定的 Antigravity 桌面项目，之后在 Antigravity 桌面续聊。该入口与 Pip 内的 ACP 会话各自维护。 |
 

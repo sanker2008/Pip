@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 const endpoint = 'api/local-settings';
 
 export function createSettings({ $, api, html, dateTime, refreshName, refreshWorkbench }) {
@@ -30,7 +31,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
   // Preserve the generator's black modules and white quiet zone on both themes.
   function setQrImage(img, src) {
     if (!src) img.removeAttribute('src');
-    else if (img.getAttribute('src') !== src) img.src = src;
+    else if (img.getAttribute('src') !== src) img.setAttribute('src', src);
   }
 
   function request(path = '', data, signal = scope?.signal) {
@@ -41,7 +42,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     $('startup-settings').hidden = false;
     $('startup-option').hidden = true;
     $('startup-retry').hidden = true;
-    feedback('startup-feedback', '正在读取登录启动设置…');
+    feedback('startup-feedback', t('正在读取登录启动设置…'));
     try {
       await savingStartup?.catch(() => {});
       if (signal.aborted) return;
@@ -64,14 +65,14 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     const checkbox = event.target;
     const desired = checkbox.checked;
     checkbox.disabled = true;
-    feedback('startup-feedback', '正在保存…');
+    feedback('startup-feedback', t('正在保存…'));
     // Finish saving even if the user leaves General while the request is in flight.
     savingStartup = request('/startup', { enabled: desired }, null);
     try {
       const { enabled } = await savingStartup;
       if (signal.aborted) return;
       checkbox.checked = enabled;
-      feedback('startup-feedback', enabled ? '已开启登录启动。' : '已关闭登录启动。');
+      feedback('startup-feedback', enabled ? t('已开启登录启动。') : t('已关闭登录启动。'));
     } catch (error) {
       if (signal.aborted) return;
       checkbox.checked = !desired;
@@ -96,13 +97,13 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     }
     input.select();
     try {
-      if (!document.execCommand('copy')) throw new Error('复制失败，请手动复制。');
+      if (!document.execCommand('copy')) throw new Error(t('复制失败，请手动复制。'));
     } finally { if (!field) input.remove(); }
   }
 
   function renderLanStatus(online, message) {
     const status = $('lan-online');
-    const text = message ?? (online ? online + ' 个连接在线' : '暂无设备在线');
+    const text = message ?? (online ? online + ` ${t('个连接在线')}` : t('暂无设备在线'));
     status.toggleAttribute('data-online', online > 0);
     if (status.textContent !== text) status.textContent = text;
   }
@@ -115,7 +116,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
         if (!signal.aborted) renderLanStatus(online);
       }
     } catch {
-      if (!signal.aborted) renderLanStatus(0, '暂时无法读取在线状态');
+      if (!signal.aborted) renderLanStatus(0, t('暂时无法读取在线状态'));
     } finally {
       if (!signal.aborted) timer = setTimeout(() => void pollLanStatus(signal), 2500);
     }
@@ -136,7 +137,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
       $('tail-url').value = state.url;
       $('tail-pin').value = $('lan-pin').value;
       setQrImage($('tail-qr'), state.image || '');
-      feedback('tail-status', state.message || (state.enabled ? '已开启，手机扫码后输入配对码。' : '已关闭'));
+      feedback('tail-status', t(state.message) || (state.enabled ? t('已开启，手机扫码后输入配对码。') : t('已关闭')));
       if (state.enabled) tailTimer = setTimeout(() => {
         if (!signal.aborted) void loadTail(signal);
       }, 15000);
@@ -157,18 +158,18 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     $('connection-loading').hidden = false;
     $('connection-content').hidden = true;
     $('connection-retry').hidden = true;
-    feedback('connection-status', '正在读取本机配置…');
+    feedback('connection-status', t('正在读取本机配置…'));
     try {
       const { network, pin, url, image, relay, codexExe, computerName, reconnect } = await request('', undefined, signal);
       if (signal.aborted) return;
       const lan = new URL(url).hostname !== '127.0.0.1';
       const canEnableLan = network.some(entry => entry.address !== '127.0.0.1');
-      $('lan-help').textContent = lan ? '手机与电脑连接同一网络后，扫码并输入配对码。' :
-        canEnableLan ? '开启后，同一网络里的手机可以扫码配对。' :
-          '连接 Wi-Fi 或网线后，重新打开此页即可开启局域网配对。';
+      $('lan-help').textContent = lan ? t('手机与电脑连接同一网络后，扫码并输入配对码。') :
+        canEnableLan ? t('开启后，同一网络里的手机可以扫码配对。') :
+          t('连接 Wi-Fi 或网线后，重新打开此页即可开启局域网配对。');
       $('lan-setup').hidden = lan || !canEnableLan;
       $('lan-pairing').hidden = !lan;
-      renderLanStatus(0, lan ? '正在读取在线状态…' : '');
+      renderLanStatus(0, lan ? t('正在读取在线状态…') : '');
       setQrImage($('lan-qr'), lan ? image : '');
       $('lan-url').value = url;
       $('lan-pin').value = pin;
@@ -183,7 +184,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
         source.searchParams.delete('connection');
         history.replaceState(null, '', source);
       }
-      feedback('connection-feedback', reconnect ? '有已保存的连接配置待应用。' : applied ? '连接配置已应用。' : '');
+      feedback('connection-feedback', reconnect ? t('有已保存的连接配置待应用。') : applied ? t('连接配置已应用。') : '');
       feedback('lan-feedback');
       if (!$('lan-enable').hasAttribute('aria-disabled')) feedback('lan-setup-status');
       $('connection-loading').hidden = true;
@@ -198,8 +199,8 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
 
   $('connection-retry').onclick = () => void loadConnection(scope.signal);
   const connectionActions = {
-    'lan-enable': ['lan-setup-status', '正在开启局域网配对…'],
-    'connection-apply': ['connection-feedback', '正在应用连接…'],
+    'lan-enable': ['lan-setup-status', t('正在开启局域网配对…')],
+    'connection-apply': ['connection-feedback', t('正在应用连接…')],
   };
   const actionIds = Object.keys(connectionActions);
   $('connection-choose-codex').onclick = event => {
@@ -223,12 +224,12 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
   window.addEventListener('pip:connection-error', event => {
     const id = $('lan-enable').hasAttribute('aria-disabled') ? 'lan-enable' : 'connection-apply';
     $(id).removeAttribute('aria-disabled');
-    feedback(connectionActions[id][0], event.detail || '无法应用连接，请重试。', true);
+    feedback(connectionActions[id][0], event.detail || t('无法应用连接，请重试。'), true);
   });
   for (const name of ['url', 'pin']) {
     $('lan-copy-' + name).onclick = async () => {
       const field = $('lan-' + name);
-      try { await copy(field.value, field); feedback('lan-feedback', name === 'url' ? '已复制地址。' : '已复制配对码。'); }
+      try { await copy(field.value, field); feedback('lan-feedback', name === 'url' ? t('已复制地址。') : t('已复制配对码。')); }
       catch (error) { feedback('lan-feedback', error.message, true); }
     };
   }
@@ -240,7 +241,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
       const { pin } = await request('/refresh-pin', {}, signal);
       $('lan-pin').value = pin;
       $('tail-pin').value = pin;
-      feedback('lan-feedback', '已刷新。新设备请使用此配对码。');
+      feedback('lan-feedback', t('已刷新。新设备请使用此配对码。'));
     } catch (error) { if (!signal.aborted) feedback('lan-feedback', error.message, true); }
     finally { button.disabled = false; }
   };
@@ -257,8 +258,8 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
         relay: $('connection-relay').value, codexExe: $('connection-codex').value,
       }, signal);
       $('connection-apply').hidden = !reconnect;
-      feedback('connection-feedback', '配置已保存。' + (reconnect ? '应用连接时，已连接的设备可能短暂断开。' : '') +
-        (codexChanged ? 'Codex 路径将在下次启动 Pip 后台时生效。' : ''));
+      feedback('connection-feedback', t('配置已保存。') + (reconnect ? t('应用连接时，已连接的设备可能短暂断开。') : '') +
+        (codexChanged ? t('Codex 路径将在下次启动 Pip 后台时生效。') : ''));
       void refreshName();
     } catch (error) { if (!signal.aborted) feedback('connection-feedback', error.message, true); }
     finally { connectionBusy(false); }
@@ -266,10 +267,10 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
   $('connection-test-relay').onclick = async () => {
     const signal = scope.signal;
     connectionBusy(true);
-    feedback('connection-feedback', '正在测试中继…');
+    feedback('connection-feedback', t('正在测试中继…'));
     try {
       await request('/test-relay', { relay: $('connection-relay').value }, signal);
-      feedback('connection-feedback', '已连接到 Pip 中继。');
+      feedback('connection-feedback', t('已连接到 Pip 中继。'));
     } catch (error) { if (!signal.aborted) feedback('connection-feedback', error.message, true); }
     finally { connectionBusy(false); }
   };
@@ -277,7 +278,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     const { configured, enabled, online, image, code, phones } = devices;
     $('devices-controls').hidden = false;
     $('devices-toggle').hidden = !configured || confirmingDisable;
-    $('devices-toggle').textContent = enabled ? '关闭远程访问' : '开启远程访问';
+    $('devices-toggle').textContent = enabled ? t('关闭远程访问') : t('开启远程访问');
     $('devices-toggle').disabled = command;
     $('devices-confirm-disable').hidden = !confirmingDisable;
     $('devices-disable').disabled = command;
@@ -292,23 +293,23 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     $('devices-list-section').hidden = !configured;
     $('devices-empty').hidden = phones.length > 0;
     $('devices-count').textContent = phones.length ? String(phones.length) : '';
-    feedback('devices-status', !configured ? '配置 HTTPS 中继后即可从外网连接。' :
-      enabled ? online ? '中继已连接。' : '正在连接中继…' : '远程访问已关闭。');
+    feedback('devices-status', !configured ? t('配置 HTTPS 中继后即可从外网连接。') :
+      enabled ? online ? t('中继已连接。') : t('正在连接中继…') : t('远程访问已关闭。'));
   }
 
   function renderPhones(focus) {
     $('devices-list').innerHTML = devices.phones.map(phone => {
       const id = html(phone.id);
-      const name = html(phone.name || '手机 ' + phone.id.slice(-6));
-      let details = '<div class="actions"><button type="button" data-device-action="edit" data-id="' + id + '">修改备注</button>' +
-        '<button type="button" data-device-action="revoke" data-id="' + id + '">撤销授权</button></div>';
-      if (editing === phone.id) details = '<form data-phone="' + id + '" class="device-form"><input aria-label="设备备注" name="name" maxlength="64" value="' + html(phone.name) + '">' +
-        '<div class="actions"><button type="button" data-device-action="cancel" data-id="' + id + '">取消</button><button class="primary" type="submit">保存备注</button></div></form>';
-      if (confirmingRevoke === phone.id) details = '<div class="inline-confirm"><p>撤销后，这台设备需要重新配对。</p><div class="actions">' +
-        '<button type="button" data-device-action="cancel" data-id="' + id + '">取消</button>' +
-        '<button type="button" class="danger" data-device-action="confirm" data-id="' + id + '">撤销授权</button></div></div>';
-      return '<li><div class="device-meta"><strong>' + name + '</strong><small>' + (phone.lastSeenAt ? '最近连接 ' +
-        html(dateTime(phone.lastSeenAt)) : '授权于 ' + html(dateTime(phone.added))) + '</small></div>' + details + '</li>';
+      const name = html(phone.name || `${t('手机')} ` + phone.id.slice(-6));
+      let details = '<div class="actions"><button type="button" data-device-action="edit" data-id="' + id + `">${t('修改备注')}</button>` +
+        '<button type="button" data-device-action="revoke" data-id="' + id + `">${t('撤销授权')}</button></div>`;
+      if (editing === phone.id) details = '<form data-phone="' + id + `" class="device-form"><input aria-label="${t('设备备注')}" name="name" maxlength="64" value="` + html(phone.name) + '">' +
+        '<div class="actions"><button type="button" data-device-action="cancel" data-id="' + id + `">${t('取消')}</button><button class="primary" type="submit">${t('保存备注')}</button></div></form>`;
+      if (confirmingRevoke === phone.id) details = `<div class="inline-confirm"><p>${t('撤销后，这台设备需要重新配对。')}</p><div class="actions">` +
+        '<button type="button" data-device-action="cancel" data-id="' + id + `">${t('取消')}</button>` +
+        '<button type="button" class="danger" data-device-action="confirm" data-id="' + id + `">${t('撤销授权')}</button></div></div>`;
+      return '<li><div class="device-meta"><strong>' + name + '</strong><small>' + (phone.lastSeenAt ? `${t('最近连接')} ` +
+        html(dateTime(phone.lastSeenAt)) : `${t('授权于')} ` + html(dateTime(phone.added))) + '</small></div>' + details + '</li>';
     }).join('');
     if (focus) $('devices-list').querySelector(focus)?.focus();
   }
@@ -341,7 +342,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     revision++;
     command = true;
     renderDevices();
-    feedback('devices-feedback', '正在处理…');
+    feedback('devices-feedback', t('正在处理…'));
     try {
       const next = await request('/devices/' + action, data, signal);
       command = false;
@@ -366,11 +367,11 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     $('devices-cancel-disable').focus();
   };
   $('devices-cancel-disable').onclick = () => { confirmingDisable = false; renderDevices(); $('devices-toggle').focus(); };
-  $('devices-disable').onclick = () => void updateDevices('disable', {}, '已关闭远程访问。');
+  $('devices-disable').onclick = () => void updateDevices('disable', {}, t('已关闭远程访问。'));
   $('devices-invite').onclick = () => void updateDevices('invite');
-  $('devices-approve').onclick = () => void updateDevices('approve/' + devices.code, {}, '设备已获授权。');
+  $('devices-approve').onclick = () => void updateDevices('approve/' + devices.code, {}, t('设备已获授权。'));
   $('devices-copy').onclick = async () => {
-    try { await copy(devices.url); feedback('devices-feedback', '已复制邀请链接。'); }
+    try { await copy(devices.url); feedback('devices-feedback', t('已复制邀请链接。')); }
     catch (error) { feedback('devices-feedback', error.message, true); }
   };
   $('devices-list').onclick = async event => {
@@ -379,7 +380,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     const { deviceAction, id } = button.dataset;
     if (deviceAction === 'confirm') {
       button.disabled = true;
-      const removed = await updateDevices('revoke/' + id, {}, '已撤销设备授权。');
+      const removed = await updateDevices('revoke/' + id, {}, t('已撤销设备授权。'));
       if (removed) $('devices-list-heading').focus();
       else button.disabled = false;
       return;
@@ -394,7 +395,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     if (command || !event.submitter || !event.target.dataset.phone) return;
     const { phone } = event.target.dataset;
     event.submitter.disabled = true;
-    const saved = await updateDevices('rename/' + phone, { name: new FormData(event.target).get('name') }, '设备备注已保存。');
+    const saved = await updateDevices('rename/' + phone, { name: new FormData(event.target).get('name') }, t('设备备注已保存。'));
     if (saved) renderPhones('[data-device-action="edit"][data-id="' + CSS.escape(phone) + '"]');
     else event.submitter.disabled = false;
   };
@@ -420,29 +421,29 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     $('sync-disable-ask').hidden = !enabled || confirmingSyncDisable;
     $('sync-key-box').hidden = !enabled || !revealedKey;
     $('sync-key-value').textContent = revealedKey || '';
-    $('sync-reveal-key').textContent = revealedKey ? '隐藏同步密钥' : '显示同步密钥';
+    $('sync-reveal-key').textContent = revealedKey ? t('隐藏同步密钥') : t('显示同步密钥');
     for (const id of ['sync-create', 'sync-join-submit', 'sync-join-key', 'sync-now', 'sync-reveal-key', 'sync-copy-key', 'sync-disable-ask', 'sync-disable-confirm']) {
       $(id).disabled = syncBusy;
     }
     if (!configured) {
-      feedback('sync-status', '尚未配置自建中继。');
+      feedback('sync-status', t('尚未配置自建中继。'));
     } else if (!enabled) {
-      feedback('sync-status', '未开启同步。');
+      feedback('sync-status', t('未开启同步。'));
     } else if (s.syncing || syncBusy) {
-      feedback('sync-status', '正在与中继同步…');
+      feedback('sync-status', t('正在与中继同步…'));
     } else if (s.lastError) {
-      feedback('sync-status', '最近同步失败：' + s.lastError, true);
+      feedback('sync-status', t('最近同步失败：') + s.lastError, true);
     } else {
-      feedback('sync-status', '已开启，仅同步 Bot 身份、勾选技能和通用记忆。');
+      feedback('sync-status', t('已开启，仅同步 Bot 身份、勾选技能和通用记忆。'));
     }
     if (enabled) {
-      const summary = s.lastSummary ? s.lastSummary.bots + ' 个伙伴 · ' + s.lastSummary.memories + ' 条通用记忆' : '等待首次同步';
+      const summary = s.lastSummary ? s.lastSummary.bots + ` ${t('个伙伴 ·')} ` + s.lastSummary.memories + ` ${t('条通用记忆')}` : t('等待首次同步');
       $('sync-meta').innerHTML =
-        '<dt>中继地址</dt><dd>' + html(s.relayOrigin) + '</dd>' +
-        '<dt>同步组标识</dt><dd><code>' + html(s.vaultId || '—') + '</code></dd>' +
-        '<dt>云端版本</dt><dd>' + html(s.lastVersion ? 'v' + s.lastVersion : '尚未上传') + '</dd>' +
-        '<dt>最近同步</dt><dd>' + html(s.lastSyncedAt ? dateTime(s.lastSyncedAt) : '—') + '</dd>' +
-        '<dt>同步内容</dt><dd>' + html(summary) + '</dd>';
+        `<dt>${t('中继地址')}</dt><dd>` + html(s.relayOrigin) + '</dd>' +
+        `<dt>${t('同步组标识')}</dt><dd><code>` + html(s.vaultId || '—') + '</code></dd>' +
+        `<dt>${t('云端版本')}</dt><dd>` + html(s.lastVersion ? 'v' + s.lastVersion : t('尚未上传')) + '</dd>' +
+        `<dt>${t('最近同步')}</dt><dd>` + html(s.lastSyncedAt ? dateTime(s.lastSyncedAt) : '—') + '</dd>' +
+        `<dt>${t('同步内容')}</dt><dd>` + html(summary) + '</dd>';
     } else {
       $('sync-meta').replaceChildren();
     }
@@ -453,7 +454,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     confirmingSyncDisable = false;
     clearSyncKey();
     feedback('sync-feedback');
-    feedback('sync-status', '正在读取同步状态…');
+    feedback('sync-status', t('正在读取同步状态…'));
     renderSync();
     try {
       const next = await request('/bot-sync', undefined, signal);
@@ -490,15 +491,15 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     }
   }
 
-  $('sync-create').onclick = () => void runSyncAction('/bot-sync/create', {}, '已创建同步组并完成首次上传。请复制并保存同步密钥。');
+  $('sync-create').onclick = () => void runSyncAction('/bot-sync/create', {}, t('已创建同步组并完成首次上传。请复制并保存同步密钥。'));
   $('sync-join-form').onsubmit = async event => {
     event.preventDefault();
     const key = $('sync-join-key').value.trim();
     if (!key) return;
-    const joined = await runSyncAction('/bot-sync/join', { key }, '已加入同步组并完成合并同步。');
+    const joined = await runSyncAction('/bot-sync/join', { key }, t('已加入同步组并完成合并同步。'));
     if (joined) $('sync-join-key').value = '';
   };
-  $('sync-now').onclick = () => void runSyncAction('/bot-sync/now', {}, '同步完成。');
+  $('sync-now').onclick = () => void runSyncAction('/bot-sync/now', {}, t('同步完成。'));
   $('sync-reveal-key').onclick = async () => {
     if (revealedKey) { clearSyncKey(); renderSync(); return; }
     const signal = scope.signal;
@@ -525,7 +526,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
         if (signal.aborted) return;
       }
       await copy(key);
-      feedback('sync-feedback', '已复制同步密钥。');
+      feedback('sync-feedback', t('已复制同步密钥。'));
     } catch (error) {
       if (!signal.aborted) feedback('sync-feedback', error.message, true);
     }
@@ -534,7 +535,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
   $('sync-disable-cancel').onclick = () => { confirmingSyncDisable = false; renderSync(); $('sync-disable-ask').focus(); };
   $('sync-disable-confirm').onclick = async () => {
     clearSyncKey();
-    await runSyncAction('/bot-sync/disable', {}, '已停用 Bot 同步。');
+    await runSyncAction('/bot-sync/disable', {}, t('已停用 Bot 同步。'));
   };
 
   return function show(section) {
@@ -562,7 +563,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
       $('devices-code').textContent = '';
       $('devices-list').replaceChildren();
       feedback('devices-feedback');
-      feedback('devices-status', '正在读取设备状态…');
+      feedback('devices-status', t('正在读取设备状态…'));
       void pollDevices(scope.signal);
     }
   };

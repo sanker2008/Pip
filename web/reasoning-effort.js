@@ -1,6 +1,7 @@
+import { t } from './i18n.js';
 const labels = new Map([
-  ['none', '关闭'], ['minimal', '最低'], ['low', '低'], ['medium', '中'],
-  ['high', '高'], ['xhigh', '超高'], ['max', 'Max'], ['ultra', 'Ultra'],
+  ['none', t('关闭')], ['minimal', t('最低')], ['low', t('低')], ['medium', t('中')],
+  ['high', t('高')], ['xhigh', t('超高')], ['max', 'Max'], ['ultra', 'Ultra'],
 ]);
 
 export function effortLabel(value) {

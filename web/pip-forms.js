@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { avatarPresets, avatarBackgrounds, avatarBackgroundStyle, avatarBackgroundPresets, avatarBackground, applyAvatarBackgrounds, setAvatarBackground } from './avatar-presets.js';
 import { effortLabel, orderedEfforts } from './reasoning-effort.js';
 
@@ -8,7 +9,7 @@ export function createForms(ctx) {
   const body = document.getElementById('dialog-body');
   const inspector = document.getElementById('inspector-body');
   const errorBox = () => body.querySelector('form > [role=alert]');
-  const errorMessage = error => error instanceof TypeError ? '无法连接电脑，请检查网络后重试。' : error.message;
+  const errorMessage = error => error instanceof TypeError ? t('无法连接电脑，请检查网络后重试。') : error.message;
   const live = run => run?.status === 'queued' || run?.status === 'running';
   let fileRun;
   let revision = 0;
@@ -23,7 +24,7 @@ export function createForms(ctx) {
       fileListings.set(id,pending);
       delete box.dataset.loaded;
       box.hidden = false;
-      box.textContent = '正在读取产出文件…';
+      box.textContent = t('正在读取产出文件…');
       void api(idPath('runs',id) + '/files').then(({files}) => {
         if (fileListings.get(id) === pending) fileListings.set(id,{files});
       }).catch(error => {
@@ -35,17 +36,17 @@ export function createForms(ctx) {
     }
     if (box.dataset.loaded === id && listing.files) return;
     if (listing.files) box.dataset.loaded = id;
-    if (listing.loading) box.textContent = '正在读取产出文件…';
-    else if (listing.error) box.innerHTML = '<p class="sub">暂时无法读取产出文件。</p>' + action('重新读取','files-retry',id,'text-button');
-    else if (!listing.files?.length) box.innerHTML = '<h3>交付文件</h3><p class="sub">这次运行没有可下载的文件。</p>';
+    if (listing.loading) box.textContent = t('正在读取产出文件…');
+    else if (listing.error) box.innerHTML = `<p class="sub">${t('暂时无法读取产出文件。')}</p>` + action(t('重新读取'),'files-retry',id,'text-button');
+    else if (!listing.files?.length) box.innerHTML = `<h3>${t('交付文件')}</h3><p class="sub">${t('这次运行没有可下载的文件。')}</p>`;
     else {
       box.hidden = false;
-      box.innerHTML = '<h3>交付文件</h3><div class="sheet">' + listing.files.map(file => {
+      box.innerHTML = `<h3>${t('交付文件')}</h3><div class="sheet">` + listing.files.map(file => {
         const size = file.size >= 1048576 ? (file.size / 1048576).toFixed(1) + ' MB' :
           file.size >= 1024 ? Math.round(file.size / 1024) + ' KB' : file.size + ' B';
         const href = './' + idPath('runs',id) + '/files/' + encodeURIComponent(file.id);
         return '<a class="row" download="' + html(file.name) + '" href="' + html(href) + '"><span class="row-main"><strong>' +
-          html(file.name) + '</strong><span>' + html(size) + '</span></span><span>下载 ↓</span></a>';
+          html(file.name) + '</strong><span>' + html(size) + `</span></span><span>${t('下载 ↓')}</span></a>`;
       }).join('') + '</div>';
     }
   }
@@ -55,7 +56,7 @@ export function createForms(ctx) {
   const input = (name,value,attrs='') => '<input name="' + name + '" value="' + html(value) + '" ' + attrs + '>';
   const text = (name,value,attrs='') => '<textarea name="' + name + '" ' + attrs + '>' + html(value) + '</textarea>';
   const buttons = (submit,extra='') => '<div class="foot">' + extra +
-    '<button type="button" data-action="close">取消</button><button class="primary" type="submit">' + html(submit) + '</button></div>';
+    `<button type="button" data-action="close">${t('取消')}</button><button class="primary" type="submit">` + html(submit) + '</button></div>';
   const definition = fields => '<dl>' + fields.map(([label,value]) =>
     '<dt>' + html(label) + '</dt><dd>' + html(value) + '</dd>').join('') + '</dl>';
   function open(title,markup) {
@@ -94,32 +95,35 @@ export function createForms(ctx) {
     });
     return node;
   }
+  const presetButton = ({ name, path }, index, wizard, selectedPath = '') => wizard
+    ? '<button type="button" class="avatar-preset" data-preset-index="' + index + '" aria-pressed="' + (selectedPath === path) +
+      '" aria-label="' + html(name) + '" title="' + html(name) + '"><img src="./' + path + '" alt="" width="44" height="44" loading="lazy" decoding="async"></button>'
+    : '<button type="button" class="avatar-preset" data-preset-index="' + index + '" aria-pressed="' + (selectedPath === path) +
+      '"><img src="./' + path + '" alt="" width="48" height="48" loading="lazy" decoding="async"><span>' + html(name) + '</span></button>';
   function avatarFields(bot, { wizard = false, draftName = '' } = {}) {
     const background = avatarBackground(bot?.avatarBackground);
     if (wizard) {
       const swatches = [
-        '<button type="button" class="bot-bg-swatch bot-bg-default" data-avatar-color="" aria-pressed="false" aria-label="默认背景" title="默认背景"></button>',
+        `<button type="button" class="bot-bg-swatch bot-bg-default" data-avatar-color="" aria-pressed="false" aria-label="${t('默认背景')}" title="${t('默认背景')}"></button>`,
         ...avatarBackgrounds.map(({ id, name }) =>
           '<button type="button" class="bot-bg-swatch" data-avatar-color="' + id + '" aria-pressed="false" aria-label="' + html(name) + '" title="' + html(name) + '"></button>'),
         ...avatarBackgroundPresets.map(({ name, color }) =>
           '<button type="button" class="bot-bg-swatch" data-avatar-color="' + color + '" aria-pressed="false" aria-label="' + html(name) + '" title="' + html(name) + '"></button>'),
       ].join('');
-      const monsterIcons = avatarPresets.map(({ name, path }) =>
-        '<button type="button" class="avatar-preset" aria-pressed="false" aria-label="' + html(name) + '" title="' + html(name) + '"><img src="./' +
-        path + '" alt="" width="44" height="44" loading="lazy"></button>').join('');
+      const monsterIcons = avatarPresets.slice(0, 18).map((preset, index) => presetButton(preset, index, true)).join('');
       return '<fieldset class="bot-avatar-fields bot-avatar-fields-wizard">' +
-        '<input class="bot-wizard-name" name="name" value="' + html(draftName) + '" maxlength="100" autofocus placeholder="伙伴名称" aria-label="伙伴名称">' +
+        '<input class="bot-wizard-name" name="name" value="' + html(draftName) + `" maxlength="100" autofocus placeholder="${t('伙伴名称')}" aria-label="${t('伙伴名称')}">` +
         '<div class="bot-identity-row">' +
           '<div class="bot-avatar-slot">' +
-            '<button type="button" class="bot-avatar-preview-btn" data-avatar-choose aria-label="上传自定义头像" title="点击上传自定义头像">' + botAvatar(bot) + '</button>' +
-            '<button type="button" class="bot-avatar-clear" data-avatar-remove aria-label="移除头像" title="移除头像" hidden>×</button>' +
+            `<button type="button" class="bot-avatar-preview-btn" data-avatar-choose aria-label="${t('上传自定义头像')}" title="${t('点击上传自定义头像')}">` + botAvatar(bot) + '</button>' +
+            `<button type="button" class="bot-avatar-clear" data-avatar-remove aria-label="${t('移除头像')}" title="${t('移除头像')}" hidden>×</button>` +
             '<input type="file" name="avatarFile" accept="image/jpeg,image/png,image/webp" hidden>' +
           '</div>' +
-          '<div class="avatar-presets bot-monster-scroll" role="group" aria-label="选择小怪兽">' + monsterIcons + '</div>' +
-          '<div class="avatar-background-picker bot-bg-scroll" role="group" aria-label="背景颜色">' + swatches +
+          `<div class="avatar-presets bot-monster-scroll" role="group" aria-label="${t('选择小怪兽')}">` + monsterIcons + '</div>' +
+          `<div class="avatar-background-picker bot-bg-scroll" role="group" aria-label="${t('背景颜色')}">` + swatches +
             input('avatarBackground', background, 'type="hidden"') +
           '</div>' +
-          '<label class="bot-custom-color" data-custom-color aria-label="自定义颜色" title="自定义颜色">' +
+          `<label class="bot-custom-color" data-custom-color aria-label="${t('自定义颜色')}" title="${t('自定义颜色')}">` +
             '<input type="color" name="avatarColorPicker" value="' + (background.startsWith('#') ? background : '#4e6341') + '">' +
           '</label>' +
         '</div>' +
@@ -127,29 +131,26 @@ export function createForms(ctx) {
     }
     const gradients = avatarBackgrounds.map(({id, name}) =>
       '<button type="button" class="avatar-color-preset" data-avatar-color="' + id + '" aria-pressed="false" title="' +
-      html(name + ' · 渐变') + '"><i aria-hidden="true"></i><span>' + html(name) + '</span></button>').join('');
+      html(name + ` ${t('· 渐变')}`) + '"><i aria-hidden="true"></i><span>' + html(name) + '</span></button>').join('');
     const colors = avatarBackgroundPresets.map(({name, color}) =>
       '<button type="button" class="avatar-color-preset" data-avatar-color="' + color + '" aria-pressed="false" title="' +
       html(name + ' · ' + color.toUpperCase()) + '"><i aria-hidden="true"></i><span>' + html(name) + '</span></button>').join('');
-    const presets = avatarPresets.map(({name, path}) =>
-      '<button type="button" class="avatar-preset" aria-pressed="false"><img src="./' + path +
-      '" alt="" width="48" height="48" loading="lazy"><span>' + html(name) + '</span></button>').join('');
-    return '<fieldset class="bot-avatar-fields"><legend>头像</legend><div class="bot-avatar-picker">' + botAvatar(bot) +
+    return `<fieldset class="bot-avatar-fields"><legend>${t('头像')}</legend><div class="bot-avatar-picker">` + botAvatar(bot) +
       '<div><div class="actions"><button type="button" class="compact" data-avatar-choose>' +
-      (bot?.avatarUrl ? '更换图片' : '选择图片') + '</button><button type="button" class="compact" data-avatar-remove' +
-      (bot?.avatarUrl ? '' : ' hidden') + '>移除头像</button></div>' +
+      (bot?.avatarUrl ? t('更换图片') : t('选择图片')) + '</button><button type="button" class="compact" data-avatar-remove' +
+      (bot?.avatarUrl ? '' : ' hidden') + `>${t('移除头像')}</button></div>` +
       '<input type="file" name="avatarFile" accept="image/jpeg,image/png,image/webp" hidden>' +
-      '<small>JPG、PNG 或 WebP，最大 3 MB</small></div></div>' +
-      '<details><summary>角色预设头像</summary><div class="avatar-presets">' + presets + '</div></details>' +
+      `<small>${t('JPG、PNG 或 WebP，最大 3 MB')}</small></div></div>` +
+      `<details class="avatar-presets-details"><summary>${t('角色预设头像')}</summary><div class="avatar-presets"></div></details>` +
       '<div class="avatar-background-picker" role="group" aria-labelledby="avatar-background-label" aria-describedby="avatar-background-help">' +
-      '<strong id="avatar-background-label">头像背景色</strong><small id="avatar-background-help">选择渐变或常见平台配色，也可以按喜好自由搭配。</small>' +
+      `<strong id="avatar-background-label">${t('头像背景色')}</strong><small id="avatar-background-help">${t('选择渐变或常见平台配色，也可以按喜好自由搭配。')}</small>` +
       '<div class="avatar-color-presets">' + gradients + colors + '</div><div class="avatar-color-custom">' +
-      '<button type="button" class="compact" data-avatar-color="" aria-pressed="false">默认背景</button>' +
-      '<label class="avatar-color-picker"><input type="color" name="avatarColorPicker" value="' + (background.startsWith('#') ? background : '#07c160') + '"><span>自定义</span></label>' +
-      '<label class="avatar-color-hex"><span class="visually-hidden">背景色 HEX 色值</span>' +
-      input('avatarBackgroundHex',background.startsWith('#') ? background : '','pattern="#[0-9A-Fa-f]{6}" maxlength="7" placeholder="#RRGGBB" autocomplete="off" spellcheck="false" title="输入 # 加六位十六进制色值，清空恢复默认背景"') + '</label></div>' +
+      `<button type="button" class="compact" data-avatar-color="" aria-pressed="false">${t('默认背景')}</button>` +
+      '<label class="avatar-color-picker"><input type="color" name="avatarColorPicker" value="' + (background.startsWith('#') ? background : '#07c160') + `"><span>${t('自定义')}</span></label>` +
+      `<label class="avatar-color-hex"><span class="visually-hidden">${t('背景色 HEX 色值')}</span>` +
+      input('avatarBackgroundHex',background.startsWith('#') ? background : '',`pattern="#[0-9A-Fa-f]{6}" maxlength="7" placeholder="#RRGGBB" autocomplete="off" spellcheck="false" title="${t('输入 # 加六位十六进制色值，清空恢复默认背景')}"`) + '</label></div>' +
       input('avatarBackground',background,'type="hidden"') +
-      '<small data-avatar-color-status role="status"></small><small>图片自带背景时，所选颜色会显示在头像外圈。</small></div>' +
+      `<small data-avatar-color-status role="status"></small><small>${t('图片自带背景时，所选颜色会显示在头像外圈。')}</small></div>` +
       '<p class="error" data-avatar-error role="alert"></p></fieldset>';
   }
   function prepareAvatar(node, onChange, initialBackground, preset, onPresetPick, wizard = false) {
@@ -196,7 +197,7 @@ export function createForms(ctx) {
       if (statusEl) {
         const presetColor = avatarBackgroundPresets.find(item => item.color === color);
         statusEl.textContent = color ?
-          (gradient ? gradient.name + ' · 渐变' : (presetColor?.name || '自定义颜色') + ' · ' + color.toUpperCase()) : '使用默认背景';
+          (gradient ? gradient.name + ` ${t('· 渐变')}` : (presetColor?.name || t('自定义颜色')) + ' · ' + color.toUpperCase()) : t('使用默认背景');
       }
     };
     fields.querySelector('.avatar-background-picker').addEventListener('click', event => {
@@ -214,31 +215,61 @@ export function createForms(ctx) {
       if (!colorInput.value || avatarBackground(colorInput.value)) updateBackground(colorInput.value);
     });
     updateBackground(initialBackground);
+    const presetsBox = fields.querySelector('.avatar-presets');
+    let selectedPresetPath = '';
+    let renderedPresets = wizard ? Math.min(18, avatarPresets.length) : 0;
+    const ensurePresets = target => {
+      const end = Math.min(target, avatarPresets.length);
+      if (end <= renderedPresets) return;
+      const chunk = avatarPresets.slice(renderedPresets, end)
+        .map((item, offset) => presetButton(item, renderedPresets + offset, wizard, selectedPresetPath))
+        .join('');
+      presetsBox.insertAdjacentHTML('beforeend', chunk);
+      renderedPresets = end;
+    };
     const change = (value, selected = null) => {
-      for (const button of fields.querySelectorAll('.avatar-preset')) {
+      selectedPresetPath = selected ? value : '';
+      for (const button of presetsBox.querySelectorAll('.avatar-preset')) {
         button.setAttribute('aria-pressed', String(button === selected));
       }
       preview.removeAttribute('data-loaded');
       if (value) preview.src = selected ? './' + value : value;
       else if (preview.dataset.fallback) preview.src = preview.dataset.fallback;
       else preview.removeAttribute('src');
-      if (wizard) choose.title = value ? '更换自定义头像' : '点击上传自定义头像';
-      else choose.textContent = value ? '更换图片' : '选择图片';
+      if (wizard) choose.title = value ? t('更换自定义头像') : t('点击上传自定义头像');
+      else choose.textContent = value ? t('更换图片') : t('选择图片');
       remove.hidden = !value;
       onChange(value);
     };
     choose.addEventListener('click',() => picker.click());
     if (preset) {
-      const button = fields.querySelectorAll('.avatar-preset')[avatarPresets.indexOf(preset)];
+      const presetIndex = avatarPresets.indexOf(preset);
+      ensurePresets(presetIndex >= 0 ? presetIndex + 1 : avatarPresets.length);
+      const button = presetsBox.querySelector('[data-preset-index="' + presetIndex + '"]');
       change(preset.path, button);
     }
-    fields.querySelector('.avatar-presets').addEventListener('click', event => {
+    if (wizard && renderedPresets < avatarPresets.length) {
+      const raf = globalThis.requestAnimationFrame || (fn => setTimeout(fn, 16));
+      const appendBatch = () => {
+        if (!fields.isConnected || renderedPresets >= avatarPresets.length) return;
+        ensurePresets(renderedPresets + 24);
+        if (renderedPresets < avatarPresets.length) raf(appendBatch);
+      };
+      raf(() => raf(appendBatch));
+      presetsBox.addEventListener('scroll', () => ensurePresets(avatarPresets.length), { once: true, passive: true });
+    } else if (!wizard) {
+      fields.querySelector('.avatar-presets-details')?.addEventListener('toggle', event => {
+        if (event.currentTarget.open) ensurePresets(avatarPresets.length);
+      });
+    }
+    presetsBox.addEventListener('click', event => {
       const button = event.target.closest('.avatar-preset');
       if (!button || fields.disabled) return;
       error.textContent = '';
-      const index = Array.from(fields.querySelectorAll('.avatar-preset')).indexOf(button);
-      change(avatarPresets[index].path, button);
-      onPresetPick?.(avatarPresets[index]);
+      const picked = avatarPresets[Number(button.dataset.presetIndex)];
+      if (!picked) return;
+      change(picked.path, button);
+      onPresetPick?.(picked);
     });
     remove.addEventListener('click',() => {
       error.textContent = '';
@@ -251,12 +282,12 @@ export function createForms(ctx) {
       if (!file || fields.disabled) return;
       error.textContent = '';
       if (!/^image\/(jpeg|png|webp)$/.test(file.type) || !file.size || file.size > 3 * 1024 * 1024) {
-        error.textContent = '请选择不超过 3 MB 的 JPG、PNG 或 WebP 图片。';
+        error.textContent = t('请选择不超过 3 MB 的 JPG、PNG 或 WebP 图片。');
         return;
       }
       fields.disabled = true;
       for (const btn of submits) btn.disabled = true;
-      if (!wizard) choose.textContent = '正在读取…';
+      if (!wizard) choose.textContent = t('正在读取…');
       try {
         const src = await new Promise((resolve,reject) => {
           const reader = new FileReader();
@@ -269,19 +300,19 @@ export function createForms(ctx) {
         await image.decode();
         change(src);
       } catch {
-        error.textContent = '无法读取图片，请选择其他图片。';
+        error.textContent = t('无法读取图片，请选择其他图片。');
       } finally {
         fields.disabled = false;
         for (const btn of submits) btn.disabled = false;
-        if (!wizard) choose.textContent = remove.hidden ? '选择图片' : '更换图片';
+        if (!wizard) choose.textContent = remove.hidden ? t('选择图片') : t('更换图片');
       }
     });
     return fields;
   }
   const rolePresets = [
-    { id: 'writer', label: '编剧', instructions: '根据项目中的人物设定和已有剧情撰写剧本，保持角色和情节连贯，按集整理分场稿。', skills: [] },
-    { id: 'artist', label: '美术', instructions: '根据定稿剧本和角色参考图制作场景与角色资产，保持风格一致，并按集整理产出。', skills: ['newapi-imagegen'] },
-    { id: 'general', label: '通用助手', instructions: '根据安排完成工作，并汇报进展和结果。', skills: [] },
+    { id: 'writer', label: t('编剧'), instructions: t('根据项目中的人物设定和已有剧情撰写剧本，保持角色和情节连贯，按集整理分场稿。'), skills: [] },
+    { id: 'artist', label: t('美术'), instructions: t('根据定稿剧本和角色参考图制作场景与角色资产，保持风格一致，并按集整理产出。'), skills: ['newapi-imagegen'] },
+    { id: 'general', label: t('通用助手'), instructions: t('根据安排完成工作，并汇报进展和结果。'), skills: [] },
   ];
   function openBot(bot=null, template={}, recruited=null) {
     const draft = bot || template;
@@ -290,70 +321,70 @@ export function createForms(ctx) {
     const selected = new Set(draft.skills || []);
     let selectedEffort = draft.effort || '';
     let avatar;
-    const effortField = '<label class="field bot-effort-field" for="bot-default-effort" hidden><span>推理等级</span>' +
+    const effortField = `<label class="field bot-effort-field" for="bot-default-effort" hidden><span>${t('推理等级')}</span>` +
       '<select name="effort" id="bot-default-effort"></select></label>';
-    const skillsAndModel = '<p class="sub" data-agy-settings hidden>模型在会话内选择，技能沿用本机 Antigravity 配置。请先在运行 Pip 的电脑上安装并登录 Antigravity CLI。</p>' +
+    const skillsAndModel = `<p class="sub" data-agy-settings hidden>${t('模型在会话内选择，技能沿用本机 Antigravity 配置。请先在运行 Pip 的电脑上安装并登录 Antigravity CLI。')}</p>` +
       '<div class="form" data-codex-settings>' +
-      field('模型',input('model',draft.model,'list="model-options" maxlength="200" placeholder="使用默认模型"') +
+      field(t('模型'),input('model',draft.model,`list="model-options" maxlength="200" placeholder="${t('使用默认模型')}"`) +
         '<datalist id="model-options"></datalist>') + effortField +
-      '<fieldset class="bot-skills"><legend>技能</legend>' +
-        field('搜索技能',input('skill-filter','','type="search" autocomplete="off"')) +
+      `<fieldset class="bot-skills"><legend>${t('技能')}</legend>` +
+        field(t('搜索技能'),input('skill-filter','','type="search" autocomplete="off"')) +
         '<p class="sub" data-skill-count role="status"></p><div class="skill-options" data-skill-options></div>' +
-        '<small data-catalog-note></small><details><summary>手动添加技能</summary>' +
-        '<div class="actions">' + field('技能名称',input('skill-name','','maxlength="200"')) +
-        '<button type="button" data-skill-add>添加</button></div></details></fieldset></div>';
+        `<small data-catalog-note></small><details><summary>${t('手动添加技能')}</summary>` +
+        '<div class="actions">' + field(t('技能名称'),input('skill-name','','maxlength="200"')) +
+        `<button type="button" data-skill-add>${t('添加')}</button></div></details></fieldset></div>`;
     const fieldsMarkup = wizard
       ? '<span class="bot-wizard-bg-mark" aria-hidden="true">Add</span>' +
-        '<nav class="bot-stepper" aria-label="添加伙伴步骤">' +
-          [['0', '1', '形象'], ['1', '2', '职责'], ['2', '3', '能力']].map(([idx, num, label]) =>
+        `<nav class="bot-stepper" aria-label="${t('添加伙伴步骤')}">` +
+          [['0', '1', t('形象')], ['1', '2', t('职责')], ['2', '3', t('能力')]].map(([idx, num, label]) =>
             '<button type="button" class="bot-step" data-step="' + idx + '" aria-current="false"><b>' + num + '</b><span>' + label + '</span></button>'
           ).join('<span class="bot-step-arrow" aria-hidden="true">→</span>') +
         '<img class="bot-step-companion" alt="" hidden></nav>' +
         '<section class="bot-step-pane" data-step-pane="0">' + avatarFields(null, { wizard: true, draftName: draft.name }) + '</section>' +
         '<section class="bot-step-pane" data-step-pane="1" hidden>' +
-          '<div class="bot-role-presets" role="group" aria-label="快速角色模板">' +
+          `<div class="bot-role-presets" role="group" aria-label="${t('快速角色模板')}">` +
           rolePresets.map(item => '<button type="button" class="compact" data-role-preset="' + item.id + '" aria-pressed="false">' + html(item.label) + '</button>').join('') +
           '</div>' +
-          '<textarea class="bot-wizard-textarea" name="instructions" rows="6" maxlength="24000" placeholder="这位伙伴负责什么？交付什么结果？" aria-label="工作说明">' +
+          `<textarea class="bot-wizard-textarea" name="instructions" rows="6" maxlength="24000" placeholder="${t('这位伙伴负责什么？交付什么结果？')}" aria-label="${t('工作说明')}">` +
           html(draft.instructions) + '</textarea>' +
         '</section>' +
         '<section class="bot-step-pane" data-step-pane="2" hidden>' +
           '<div class="bot-engine-row">' +
-            '<div class="bot-engine-seg" role="group" aria-label="执行引擎">' +
+            `<div class="bot-engine-seg" role="group" aria-label="${t('执行引擎')}">` +
               '<label class="bot-engine-opt"><input type="radio" name="engine" value="codex"><span>Codex</span></label>' +
               '<label class="bot-engine-opt"><input type="radio" name="engine" value="antigravity"><span>Antigravity</span></label>' +
             '</div>' +
-            '<input class="bot-model-input" data-codex-model name="model" value="' + html(draft.model) + '" list="model-options" maxlength="200" placeholder="默认模型" aria-label="模型">' +
+            '<input class="bot-model-input" data-codex-model name="model" value="' + html(draft.model) + `" list="model-options" maxlength="200" placeholder="${t('默认模型')}" aria-label="${t('模型')}">` +
             '<datalist id="model-options"></datalist>' +
           '</div>' + effortField +
-          '<div class="bot-agy-note" data-agy-settings hidden>使用本机 Antigravity 配置</div>' +
+          `<div class="bot-agy-note" data-agy-settings hidden>${t('使用本机 Antigravity 配置')}</div>` +
           '<div class="bot-skills-studio" data-codex-settings>' +
             '<div class="bot-skill-bar">' +
-              '<input class="bot-skill-search" name="skill-filter" type="text" autocomplete="off" maxlength="200" placeholder="搜索或回车添加技能" aria-label="搜索或添加技能">' +
+              `<input class="bot-skill-search" name="skill-filter" type="text" autocomplete="off" maxlength="200" placeholder="${t('搜索或回车添加技能')}" aria-label="${t('搜索或添加技能')}">` +
               '<span class="bot-skill-badge" data-skill-count hidden></span>' +
-              '<button type="button" class="bot-skill-add-btn" data-skill-add aria-label="添加技能" title="添加技能" hidden>＋</button>' +
+              `<button type="button" class="bot-skill-add-btn" data-skill-add aria-label="${t('添加技能')}" title="${t('添加技能')}" hidden>＋</button>` +
             '</div>' +
-            '<div class="bot-skill-wall" data-skill-options role="group" aria-label="技能"></div>' +
+            `<div class="bot-skill-wall" data-skill-options role="group" aria-label="${t('技能')}"></div>` +
             '<small class="bot-catalog-note" data-catalog-note></small>' +
           '</div>' +
         '</section>'
-      : field('名称',input('name',draft.name,'required maxlength="100" autofocus placeholder="例如，编剧"')) +
+      : field(t('名称'),input('name',draft.name,`required maxlength="100" autofocus placeholder="${t('例如，编剧')}"`)) +
         avatarFields(bot) +
-        field('执行引擎','<select name="engine" disabled>' +
+        field(t('执行引擎'),'<select name="engine" disabled>' +
           option('codex','Codex') + option('antigravity','Antigravity') + '</select>') +
-        field('工作说明',text('instructions',draft.instructions,'rows="4" required maxlength="24000" placeholder="这位伙伴负责什么？交付什么结果？"')) +
+        field(t('工作说明'),text('instructions',draft.instructions,`rows="4" required maxlength="24000" placeholder="${t('这位伙伴负责什么？交付什么结果？')}"`)) +
         skillsAndModel;
     const footerMarkup = wizard
       ? '<div class="foot-wizard">' +
-          '<button type="button" class="foot-back" data-wizard-prev hidden>上一步</button>' +
-          '<button type="button" data-action="close" data-wizard-cancel>取消</button>' +
-          '<button type="submit" data-wizard-quick hidden>' + (recruited ? '直接入职' : '直接创建') + '</button>' +
-          '<button type="button" class="primary" data-wizard-next>下一步</button>' +
-          '<button type="submit" class="primary" data-wizard-submit hidden>' + (recruited ? '入职并安排工位' : '安排工位') + '</button>' +
+          `<button type="button" class="foot-back" data-wizard-prev hidden>${t('上一步')}</button>` +
+          `<button type="button" data-action="close" data-wizard-cancel>${t('取消')}</button>` +
+          '<button type="submit" data-wizard-quick hidden>' + (recruited ? t('直接入职') : t('直接创建')) + '</button>' +
+          `<button type="button" class="primary" data-wizard-next>${t('下一步')}</button>` +
+          '<button type="submit" class="primary" data-wizard-submit hidden>' + (recruited ? t('入职并安排工位') : t('安排工位')) + '</button>' +
         '</div>'
-      : buttons('保存伙伴', action('删除伙伴','bot-delete',bot.id,'danger'));
+      : buttons(t('保存伙伴'), action(t('删除伙伴'),'bot-delete',bot.id,'danger'));
     let goTo;
-    const node = form(bot ? '编辑伙伴' : recruited ? '招募小怪兽' : '添加伙伴',
+    const node = form(bot ? t('编辑伙伴') : recruited ? t('招募小怪兽') : t('添加伙伴'),
       fieldsMarkup,
       footerMarkup,
       async values => {
@@ -363,12 +394,12 @@ export function createForms(ctx) {
           if (!name) {
             goTo?.(0);
             node.elements.name.focus();
-            throw new Error('请填写伙伴名称。');
+            throw new Error(t('请填写伙伴名称。'));
           }
           if (!instructions) {
             goTo?.(1);
             node.elements.instructions.focus();
-            throw new Error('请填写工作说明。');
+            throw new Error(t('请填写工作说明。'));
           }
         }
         const engine = node.elements.engine.value;
@@ -380,8 +411,8 @@ export function createForms(ctx) {
               model:codex ? values.get('model').trim() : '', effort:codex ? selectedEffort : '',
               skills:codex ? [...selected] : [],avatar,
               avatarBackground:values.get('avatarBackground') || null});
-          if (wizard) return () => { ctx.showStation(saved.id); toast(saved.name + ' 已入职'); };
-          return () => { location.hash = 'bot/' + encodeURIComponent(saved.id); toast('伙伴已保存'); };
+          if (wizard) return () => { ctx.showStation(saved.id); toast(saved.name + ` ${t('已入职')}`); };
+          return () => { location.hash = 'bot/' + encodeURIComponent(saved.id); toast(t('伙伴已保存')); };
         } finally {
           avatarEditor.disabled = false;
         }
@@ -409,7 +440,7 @@ export function createForms(ctx) {
         count.textContent = String(selected.size);
         count.hidden = selected.size === 0;
       } else {
-        count.textContent = '已选 ' + selected.size + ' 项';
+        count.textContent = `${t('已选')} ` + selected.size + ` ${t('项')}`;
       }
     };
     function renderSkills() {
@@ -428,8 +459,8 @@ export function createForms(ctx) {
       } else {
         list.innerHTML = matches.map(name => '<label class="check-field"><input type="checkbox" value="' +
           html(name) + '"' + (selected.has(name) ? ' checked' : '') + '><span>' + html(name) + '</span>' +
-          (installed && !installed.has(name) ? '<small class="skill-missing">本机未安装</small>' : '') + '</label>').join('') ||
-          '<p class="sub">' + (query ? '没有匹配的技能。' : '暂无可选技能。') + '</p>';
+          (installed && !installed.has(name) ? `<small class="skill-missing">${t('本机未安装')}</small>` : '') + '</label>').join('') ||
+          '<p class="sub">' + (query ? t('没有匹配的技能。') : t('暂无可选技能。')) + '</p>';
       }
       updateCount();
     }
@@ -497,7 +528,7 @@ export function createForms(ctx) {
       // Preserve a saved preference when the catalog is temporarily unavailable on this computer.
       if (model && !levels.includes(selectedEffort)) selectedEffort = '';
       if (!visible) return;
-      select.innerHTML = option('', '跟随模型') + orderedEfforts(levels).map(level => option(level, effortLabel(level))).join('');
+      select.innerHTML = option('', t('跟随模型')) + orderedEfforts(levels).map(level => option(level, effortLabel(level))).join('');
       select.value = selectedEffort;
     }
     node.elements.model.addEventListener('input', () => {
@@ -505,12 +536,15 @@ export function createForms(ctx) {
       renderEffort();
     });
     node.elements.effort.addEventListener('change', () => { selectedEffort = node.elements.effort.value; });
+    let step = wizard ? (recruited ? 1 : 0) : 0;
+    let catalogRendered = false;
     function showCodexCatalog() {
+      catalogRendered = true;
       const {catalog,catalogError} = state.engines.codex;
       node.querySelector('#model-options').innerHTML = catalog.models.map(m => option(m.id,m.name || m.id)).join('');
       renderEffort();
       renderSkills();
-      node.querySelector('[data-catalog-note]').textContent = catalogError ? '暂时无法读取本机技能，可以手动添加。' : '';
+      node.querySelector('[data-catalog-note]').textContent = catalogError ? t('暂时无法读取本机技能，可以手动添加。') : '';
     }
     function setupEngine() {
       const codex = node.elements.engine.value === 'codex';
@@ -519,9 +553,18 @@ export function createForms(ctx) {
       node.querySelector('[data-codex-settings]').hidden = !codex;
       node.querySelector('[data-agy-settings]').hidden = codex;
       if (!codex) { renderEffort(); return; }
-      showCodexCatalog();
+      if (wizard && step !== 2) {
+        const raf = globalThis.requestAnimationFrame || (fn => setTimeout(fn, 16));
+        raf(() => setTimeout(() => {
+          if (node.isConnected && !catalogRendered && node.elements.engine.value === 'codex') showCodexCatalog();
+        }, 0));
+      } else {
+        showCodexCatalog();
+      }
       void loadCatalog('codex').then(() => {
-        if (node.isConnected && node.elements.engine.value === 'codex') showCodexCatalog();
+        if (node.isConnected && node.elements.engine.value === 'codex' && (step === 2 || catalogRendered || !wizard)) {
+          showCodexCatalog();
+        }
       });
     }
     for (const control of node.querySelectorAll('[name="engine"]')) {
@@ -529,7 +572,6 @@ export function createForms(ctx) {
     }
     setupEngine();
     if (wizard) {
-      let step = recruited ? 1 : 0;
       const panes = [...node.querySelectorAll('[data-step-pane]')];
       const stepButtons = [...node.querySelectorAll('[data-step]')];
       const prevBtn = node.querySelector('[data-wizard-prev]');
@@ -539,12 +581,12 @@ export function createForms(ctx) {
       const submitBtn = node.querySelector('[data-wizard-submit]');
       const validateStep = index => {
         if (index === 0 && !nameInput.value.trim()) {
-          errorBox().textContent = '请填写伙伴名称。';
+          errorBox().textContent = t('请填写伙伴名称。');
           nameInput.focus();
           return false;
         }
         if (index === 1 && !instructionsInput.value.trim()) {
-          errorBox().textContent = '请填写工作说明。';
+          errorBox().textContent = t('请填写工作说明。');
           instructionsInput.focus();
           return false;
         }
@@ -552,6 +594,7 @@ export function createForms(ctx) {
       };
       goTo = (target, focusField = true) => {
         step = Math.max(0, Math.min(2, target));
+        if (step === 2 && !catalogRendered && node.elements.engine.value === 'codex') showCodexCatalog();
         const companion = node.querySelector('.bot-step-companion');
         companion.hidden = step === 0 || !avatar;
         if (!companion.hidden) companion.src = node.querySelector('.bot-avatar-fields img').src;
@@ -595,7 +638,7 @@ export function createForms(ctx) {
             extra.add(skill);
             selected.add(skill);
           }
-          renderSkills();
+          if (catalogRendered) renderSkills();
           for (const other of roleButtons) other.setAttribute('aria-pressed', String(other === btn));
           errorBox().textContent = '';
         });
@@ -604,12 +647,12 @@ export function createForms(ctx) {
     }
   }
   function projectFields() {
-    return '<details class="project-editor"><summary>添加项目</summary><div class="form">' +
-      field('新项目名称',input('projectName','','maxlength="120"')) +
-      field('项目目录',text('projectRoots','','rows="2" maxlength="16000"'), '每行填写运行 Pip 的电脑上的一个现有绝对路径。') +
-      '<div><button type="button" data-project-create>创建并选择项目</button></div><p class="error" role="alert" data-project-error></p></div></details>' +
-      '<div class="field-pair">' + field('项目','<select name="projectId"></select>') +
-      field('工作目录','<select name="cwd"></select>') + '</div><small data-project-note></small>';
+    return `<details class="project-editor"><summary>${t('添加项目')}</summary><div class="form">` +
+      field(t('新项目名称'),input('projectName','','maxlength="120"')) +
+      field(t('项目目录'),text('projectRoots','','rows="2" maxlength="16000"'), t('每行填写运行 Pip 的电脑上的一个现有绝对路径。')) +
+      `<div><button type="button" data-project-create>${t('创建并选择项目')}</button></div><p class="error" role="alert" data-project-error></p></div></details>` +
+      '<div class="field-pair">' + field(t('项目'),'<select name="projectId"></select>') +
+      field(t('工作目录'),'<select name="cwd"></select>') + '</div><small data-project-note></small>';
   }
   function prepareProjects(node) {
     const projectSelect = node.elements.projectId;
@@ -623,7 +666,7 @@ export function createForms(ctx) {
       if (roots.length) {
         cwdSelect.innerHTML = roots.map(root => option(root,root)).join('');
       } else {
-        cwdSelect.innerHTML = option('', context.catalog.workspace || '默认工作目录');
+        cwdSelect.innerHTML = option('', context.catalog.workspace || t('默认工作目录'));
         if (prefer && (projectSelect.value || prefer !== context.catalog.workspace)) cwdSelect.add(new Option(prefer,prefer));
       }
       if (prefer && [...cwdSelect.options].some(o => o.value === prefer)) cwdSelect.value = prefer;
@@ -631,13 +674,13 @@ export function createForms(ctx) {
     function choose({projectId, cwd} = {}) {
       const context = state.engines[engine];
       const choices = new Map(context.projects.map(p => [p.id,p]));
-      projectSelect.innerHTML = option('','未分组') + [...choices.values()].map(p => option(p.id,p.name)).join('');
+      projectSelect.innerHTML = option('',t('未分组')) + [...choices.values()].map(p => option(p.id,p.name)).join('');
       if (projectId && !choices.has(projectId)) {
         projectSelect.add(new Option(projectLabel({projectId,cwd,engine}),projectId));
       }
       projectSelect.value = projectId || '';
       populateRoots(cwd);
-      node.querySelector('[data-project-note]').textContent = context.projectsError ? '暂时无法读取项目列表，可使用默认工作目录。' : '';
+      node.querySelector('[data-project-note]').textContent = context.projectsError ? t('暂时无法读取项目列表，可使用默认工作目录。') : '';
     }
     projectSelect.addEventListener('change',() => populateRoots());
     const editor = node.querySelector('.project-editor');
@@ -662,7 +705,7 @@ export function createForms(ctx) {
       const name = node.elements.projectName.value.trim();
       const roots = [...new Set(node.elements.projectRoots.value.split(/\r?\n/).map(path => path.trim()).filter(Boolean))];
       if (!name || !roots.length) {
-        error.textContent = '请填写项目名称和至少一个现有目录。';
+        error.textContent = t('请填写项目名称和至少一个现有目录。');
         (name ? node.elements.projectRoots : node.elements.projectName).focus();
         return;
       }
@@ -713,9 +756,9 @@ export function createForms(ctx) {
     ...(values.get('cwd') ? {cwd:values.get('cwd')} : {}),
   });
   function openBinding(botId) {
-    const node = form('绑定项目',projectFields(),buttons('绑定项目'),async values => {
+    const node = form(t('绑定项目'),projectFields(),buttons(t('绑定项目')),async values => {
       await api(wb + '/bindings','POST',{botId,...scope(values)});
-      return () => { location.hash = 'bot/' + encodeURIComponent(botId); toast('项目已绑定'); };
+      return () => { location.hash = 'bot/' + encodeURIComponent(botId); toast(t('项目已绑定')); };
     });
     prepareProjects(node)(engineOf(byId('bots',botId)));
   }
@@ -724,17 +767,17 @@ export function createForms(ctx) {
     const endpoint = 'api/local-settings/antigravity-sidecar';
     let online = false;
     let attempted = false;
-    const instructions = bot.instructions?.trim() ? 'Pip 伙伴：' + bot.name + '\n\n' + bot.instructions.trim() + '\n\n' : '';
-    const node = form('在 Antigravity 桌面新建会话',
-      '<p class="sub">首条消息将发到 Sidecar 绑定的 Antigravity 项目。请在 Antigravity 桌面查看和续聊。</p>' +
-      field('首条消息',text('prompt','','rows="5" maxlength="8000" required autofocus')) +
+    const instructions = bot.instructions?.trim() ? t('Pip 伙伴：') + bot.name + '\n\n' + bot.instructions.trim() + '\n\n' : '';
+    const node = form(t('在 Antigravity 桌面新建会话'),
+      `<p class="sub">${t('首条消息将发到 Sidecar 绑定的 Antigravity 项目。请在 Antigravity 桌面查看和续聊。')}</p>` +
+      field(t('首条消息'),text('prompt','','rows="5" maxlength="8000" required autofocus')) +
       '<p class="sub" data-sidecar-status role="status"></p>' +
-      '<div class="actions"><button type="button" data-sidecar-check>检查连接</button>' +
-      (instructions ? '<button type="button" data-sidecar-instructions>插入伙伴工作说明</button>' : '') + '</div>',
-      buttons('提交到 Antigravity'),async values => {
-        if (!online || attempted) throw new Error('请先检查 Antigravity Sidecar 连接。');
+      `<div class="actions"><button type="button" data-sidecar-check>${t('检查连接')}</button>` +
+      (instructions ? `<button type="button" data-sidecar-instructions>${t('插入伙伴工作说明')}</button>` : '') + '</div>',
+      buttons(t('提交到 Antigravity')),async values => {
+        if (!online || attempted) throw new Error(t('请先检查 Antigravity Sidecar 连接。'));
         const prompt = values.get('prompt').trim();
-        if (!prompt) throw new Error('请输入首条消息。');
+        if (!prompt) throw new Error(t('请输入首条消息。'));
         attempted = true;
         try {
           await api(endpoint + '/conversation','POST',{prompt});
@@ -745,11 +788,11 @@ export function createForms(ctx) {
             checkButton.hidden = true;
             if (insertButton) insertButton.hidden = true;
             submit.hidden = true;
-            throw new Error('暂时无法确认消息是否送达。请在 Antigravity 桌面检查。');
+            throw new Error(t('暂时无法确认消息是否送达。请在 Antigravity 桌面检查。'));
           }
           throw error;
         }
-        return () => toast('已提交，请在 Antigravity 桌面查看');
+        return () => toast(t('已提交，请在 Antigravity 桌面查看'));
       });
     const submit = node.querySelector('[type="submit"]');
     const status = node.querySelector('[data-sidecar-status]');
@@ -758,7 +801,7 @@ export function createForms(ctx) {
     insertButton?.addEventListener('click',() => {
       const prompt = node.elements.prompt;
       if (instructions.length + prompt.value.length > prompt.maxLength) {
-        errorBox().textContent = '首条消息最多 8000 个字符，请先缩短内容。';
+        errorBox().textContent = t('首条消息最多 8000 个字符，请先缩短内容。');
         return;
       }
       prompt.value = instructions + prompt.value;
@@ -769,11 +812,11 @@ export function createForms(ctx) {
     });
     async function check() {
       checkButton.disabled = submit.disabled = true;
-      status.textContent = '正在检查 Sidecar 连接…';
+      status.textContent = t('正在检查 Sidecar 连接…');
       try {
         ({online} = await api(endpoint));
-        status.textContent = online ? 'Sidecar 已连接。请确认 Antigravity 中绑定了目标项目。' :
-          'Sidecar 离线。请在 Antigravity 中启用 Pip Desktop 插件并绑定项目。';
+        status.textContent = online ? t('Sidecar 已连接。请确认 Antigravity 中绑定了目标项目。') :
+          t('Sidecar 离线。请在 Antigravity 中启用 Pip Desktop 插件并绑定项目。');
       } catch (error) {
         online = false;
         status.textContent = errorMessage(error);
@@ -791,19 +834,19 @@ export function createForms(ctx) {
     return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
   function openTask(task) {
-    const selectBot = definition([['执行伙伴',botName(task.botId)]]);
+    const selectBot = definition([[t('执行伙伴'),botName(task.botId)]]);
     const when = task.schedule;
-    const node = form('编辑计划',selectBot +
-      field('工作名称',input('title',task?.title,'required autofocus maxlength="200" placeholder="例如，第 6 集分场稿"')) +
-      field('任务要求',text('prompt',task?.prompt,'required rows="4" maxlength="32000" placeholder="交代要完成的工作和交付方式…"'),
-        '需要下载的产出，请让伙伴在回复中附上文件链接。') +
-      definition([['项目', projectLabel(task)],['工作目录',task.cwd || '默认工作目录']]) +
-      field('执行时间','<select name="kind">' + option('now','立即执行') + option('once','指定时间') + option('daily','每天') + '</select>') +
-      '<div data-once>' + field('开始时间',input('at',when.kind === 'once' ? localInput(when.at) : '','type="datetime-local"'),
-        '按当前设备的本地时间填写。') + '</div>' +
-      '<div data-daily>' + field('每日开始时间',input('time',when.time || '09:00','type="time"'),
-        '按运行 Pip 的电脑时区执行' + (state.data.timeZone ? '（' + state.data.timeZone + '）' : '') + '。') + '</div>',
-      buttons('保存修改'),async values => {
+    const node = form(t('编辑计划'),selectBot +
+      field(t('工作名称'),input('title',task?.title,`required autofocus maxlength="200" placeholder="${t('例如，第 6 集分场稿')}"`)) +
+      field(t('任务要求'),text('prompt',task?.prompt,`required rows="4" maxlength="32000" placeholder="${t('交代要完成的工作和交付方式…')}"`),
+        t('需要下载的产出，请让伙伴在回复中附上文件链接。')) +
+      definition([[t('项目'), projectLabel(task)],[t('工作目录'),task.cwd || t('默认工作目录')]]) +
+      field(t('执行时间'),'<select name="kind">' + option('now',t('立即执行')) + option('once',t('指定时间')) + option('daily',t('每天')) + '</select>') +
+      '<div data-once>' + field(t('开始时间'),input('at',when.kind === 'once' ? localInput(when.at) : '','type="datetime-local"'),
+        t('按当前设备的本地时间填写。')) + '</div>' +
+      '<div data-daily>' + field(t('每日开始时间'),input('time',when.time || '09:00','type="time"'),
+        t('按运行 Pip 的电脑时区执行') + (state.data.timeZone ? '（' + state.data.timeZone + '）' : '') + '。') + '</div>',
+      buttons(t('保存修改')),async values => {
         const kind = values.get('kind');
         const schedule = kind === 'once' ? {kind,at:new Date(values.get('at')).toISOString()} :
           kind === 'daily' ? {kind,time:values.get('time')} : {kind};
@@ -812,7 +855,7 @@ export function createForms(ctx) {
         const saved = await api(idPath('tasks',task.id),'PATCH',patch);
         return () => {
           if (saved?.runId) location.hash = 'runs/' + encodeURIComponent(saved.runId);
-          toast(saved?.runId ? '已提交执行' : '计划已保存');
+          toast(saved?.runId ? t('已提交执行') : t('计划已保存'));
         };
       });
     node.elements.kind.value = when.kind;
@@ -830,41 +873,44 @@ export function createForms(ctx) {
     const runs = state.data.runs.filter(run => run.taskId === task.id);
     const active = runs.find(run => run.status === 'running') || runs.find(run => run.status === 'queued');
     if (!active) return action(label,'task-run',task.id,css);
-    return '<a class="button ' + css + '" href="#runs/' + encodeURIComponent(active.id) + '">查看当前运行</a>';
+    return '<a class="button ' + css + '" href="#runs/' + encodeURIComponent(active.id) + `">${t('查看当前运行')}</a>`;
   }
   function taskDetail(task) {
     const {id} = task;
     const history = state.data.runs.filter(r => r.taskId === id).sort((a,b) => b.createdAt.localeCompare(a.createdAt));
     const enabled = task.enabled;
     const scheduleControls = task.schedule.kind === 'daily' || (task.schedule.kind === 'once' && new Date(task.schedule.at) > Date.now());
-    const info = [['执行伙伴',botName(task.botId)],['项目',projectLabel(task)],['计划',scheduleLabel(task)]];
-    if (task.nextAt) info.push(['下次执行',dateTime(task.nextAt)]);
-    const controls = taskRunControl(task,'立即运行','primary') + action('编辑','task-edit',id) +
-      (scheduleControls ? action(enabled ? '暂停计划':'启用计划','task-toggle',id) : '') + action('删除','task-delete',id,'danger');
+    const info = [[t('执行伙伴'),botName(task.botId)],[t('项目'),projectLabel(task)],[t('计划'),scheduleLabel(task)]];
+    if (task.nextAt) info.push([t('下次执行'),dateTime(task.nextAt)]);
+    const controls = taskRunControl(task,t('立即运行'),'primary') + action(t('编辑'),'task-edit',id) +
+      (scheduleControls ? action(enabled ? t('暂停计划'):t('启用计划'),'task-toggle',id) : '') + action(t('删除'),'task-delete',id,'danger');
     const list = history.map(r => '<a class="row" href="#runs/' + encodeURIComponent(r.id) +
       '"><span>' + html(dateTime(r.createdAt)) + '</span><span class="chip ' + html(r.status) + '">' +
       html(statuses[r.status] || r.status) + '</span></a>').join('');
     const markup = '<div class="detail-stack"><div class="actions">' + controls + '</div>' + definition(info) +
-      '<section><h3>任务要求</h3><pre class="result">' + html(task.prompt) + '</pre></section>' +
-      '<section><h3>运行记录</h3><div class="sheet">' + (list || '<p class="empty">这项工作尚未运行。</p>') + '</div></section></div>';
+      `<section><h3>${t('任务要求')}</h3><pre class="result">` + html(task.prompt) + '</pre></section>' +
+      `<section><h3>${t('运行记录')}</h3><div class="sheet">` + (list || `<p class="empty">${t('这项工作尚未运行。')}</p>`) + '</div></section></div>';
     return {title:task.title,markup};
   }
   function runDetail(run) {
     const {id} = run;
     const task = byId('tasks',run.taskId);
-    const info = [['执行伙伴',botName(run.botId)],['项目',projectLabel(run)],['创建时间',dateTime(run.createdAt)]];
-    if (run.finishedAt) info.push(['完成时间',dateTime(run.finishedAt)]);
-    const links = (run.roomId ? '<a class="button primary" href="#room/' + encodeURIComponent(run.roomId) + '">回到对话</a>' : '') +
-      (run.threadId ? '<a class="button primary" href="' + html(chat(run.threadId,id)) + '">打开原会话</a>' : '') +
-      (task ? '<a class="button" href="#bot/' + encodeURIComponent(task.botId) + '/' + encodeURIComponent(task.id) + '">查看计划</a>' : '') +
-      (live(run) ? action('停止执行','run-stop',id,'danger') : task ? taskRunControl(task,'再次运行') : '');
+    const info = [[t('执行伙伴'),botName(run.botId)],[t('项目'),projectLabel(run)],[t('创建时间'),dateTime(run.createdAt)]];
+    if (run.finishedAt) info.push([t('完成时间'),dateTime(run.finishedAt)]);
+    const links = (run.roomId ? '<a class="button primary" href="#room/' + encodeURIComponent(run.roomId) + `">${t('回到对话')}</a>` : '') +
+      (run.threadId ? '<a class="button primary" href="' + html(chat(run.threadId,id)) + `">${t('打开原会话')}</a>` : '') +
+      (task ? '<a class="button" href="#bot/' + encodeURIComponent(task.botId) + '/' + encodeURIComponent(task.id) + `">${t('查看计划')}</a>` : '') +
+      (live(run) ? action(t('停止执行'),'run-stop',id,'danger') : task ? taskRunControl(task,t('再次运行')) : '');
     const hasFiles = Boolean(run.result && !live(run));
     const markup = '<div class="detail-stack"><div class="actions">' + links + '</div>' +
-      (run.waitingForPermission ? '<p class="sub" role="status">Antigravity 正在等待授权。请在电脑上的 Pip 打开原会话处理。</p>' : '') + definition(info) +
-      (hasFiles ? '<section data-run-files></section>' : '') +
-      (run.result ? '<section><h3>执行结果</h3><pre class="result">' + html(run.result) + '</pre></section>' : '') +
-      (run.error ? '<p class="error">' + html(run.error) + '</p>' : '') + '</div>';
-    return {title:run.title,summary:run.waitingForPermission ? '等待授权' : statuses[run.status] || run.status,markup,hasFiles};
+      (run.waitingForPermission ? `<p class="sub" role="status">${t('Antigravity 正在等待授权。请在电脑上的 Pip 打开原会话处理。')}</p>` : '') +
+      (run.result ? `<section><h3>${t('执行结果')}</h3><pre class="result">` + html(run.result) + '</pre></section>' : '') +
+      (run.error ? '<p class="error">' + html(t(run.error)) + '</p>' : '') +
+      (hasFiles ? '<section data-run-files></section>' : '') + definition(info) + '</div>';
+    return {
+      title:run.title, summary:run.waitingForPermission ? t('等待授权') : statuses[run.status] || run.status,
+      kind:run.waitingForPermission ? 'waiting' : run.status, markup, hasFiles
+    };
   }
   function attachRunFiles(id) {
     if (fileRun !== id) {
@@ -875,7 +921,7 @@ export function createForms(ctx) {
   }
   function confirm(title, description, label, fn) {
     open(title,'<form class="form"><p>' + html(description) + '</p><p class="error" role="alert"></p><div class="foot">' +
-      '<button type="button" data-action="close" autofocus>取消</button><button type="submit" class="danger">' + html(label) + '</button></div></form>');
+      `<button type="button" data-action="close" autofocus>${t('取消')}</button><button type="submit" class="danger">` + html(label) + '</button></div></form>');
     const node = body.querySelector('form');
     node.onsubmit = async event => {
       event.preventDefault();
@@ -911,13 +957,13 @@ export function createForms(ctx) {
     }
     const task = byId('tasks',id);
     if (name === 'task-edit' && task) return openTask(task);
-    if (name === 'bot-delete') return confirm('删除伙伴','确定删除“' + botName(id) + '”及其工作安排吗？','删除伙伴',async () => {
-      await api(idPath('bots',id),'DELETE'); location.hash = 'team'; toast('伙伴已删除');
+    if (name === 'bot-delete') return confirm(t('删除伙伴'),t('确定删除“') + botName(id) + t('”及其工作安排吗？'),t('删除伙伴'),async () => {
+      await api(idPath('bots',id),'DELETE'); location.hash = 'team'; toast(t('伙伴已删除'));
     });
-    if (name === 'task-delete' && task) return confirm('删除工作安排','删除“' + task.title + '”后将停止后续排期。','删除安排',
-      async () => { await api(idPath('tasks',id),'DELETE'); toast('工作安排已删除'); });
-    if (name === 'run-stop') return confirm('停止执行','确定停止这次执行吗？','停止执行',
-      async () => { await api(idPath('runs',id) + '/stop','POST',{}); toast('已请求停止'); });
+    if (name === 'task-delete' && task) return confirm(t('删除工作安排'),t('删除“') + task.title + t('”后将停止后续排期。'),t('删除安排'),
+      async () => { await api(idPath('tasks',id),'DELETE'); toast(t('工作安排已删除')); });
+    if (name === 'run-stop') return confirm(t('停止执行'),t('确定停止这次执行吗？'),t('停止执行'),
+      async () => { await api(idPath('runs',id) + '/stop','POST',{}); toast(t('已请求停止')); });
     if (!task || saving) return;
     saving = true;
     button.disabled = true;
@@ -927,11 +973,11 @@ export function createForms(ctx) {
         const r = await api(idPath('tasks',id) + '/run','POST',{});
         await refresh();
         if (location.hash === origin) location.hash = 'runs/' + encodeURIComponent(r.id);
-        toast('已请求运行');
+        toast(t('已请求运行'));
       } else if (name === 'task-toggle') {
         await api(idPath('tasks',id),'PATCH',{enabled:!task.enabled});
         await refresh();
-        toast(task.enabled ? '工作安排已暂停' : '工作安排已启用');
+        toast(task.enabled ? t('工作安排已暂停') : t('工作安排已启用'));
       }
     } catch (err) {
       toast(errorMessage(err));

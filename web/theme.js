@@ -1,9 +1,13 @@
 (() => {
   const key = 'pip.appearance';
+  const fontKey = 'pip.fontSize';
+  const fontSizes = new Set(['small', 'medium', 'large', 'xlarge']);
   const system = window.matchMedia('(prefers-color-scheme: dark)');
   const themeColor = document.querySelector('meta[name="theme-color"]');
   let preference = readPreference();
+  let fontSize = readFontSize();
   let picker;
+  let fontPicker;
 
   function readPreference() {
     try {
@@ -13,11 +17,24 @@
     return 'system';
   }
 
+  function readFontSize() {
+    try {
+      const value = localStorage.getItem(fontKey);
+      if (fontSizes.has(value)) return value;
+    } catch {}
+    return 'medium';
+  }
+
   function apply() {
     const dark = preference === 'dark' || (preference === 'system' && system.matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     if (themeColor) themeColor.content = dark ? '#15171d' : '#fcfcfb';
     if (picker) picker.value = preference;
+  }
+
+  function applyFontSize() {
+    document.documentElement.dataset.fontSize = fontSize;
+    if (fontPicker) fontPicker.value = fontSize;
   }
 
   // Object bounding box coordinates keep both silhouettes cropped on narrow screens.
@@ -36,21 +53,43 @@
     document.body.append(shapes);
   });
   apply();
+  applyFontSize();
   system.addEventListener('change', apply);
   window.addEventListener('storage', event => {
-    if (event.key !== key && event.key !== null) return;
-    preference = readPreference();
-    apply();
+    if (event.key === key || event.key === null) {
+      preference = readPreference();
+      apply();
+    }
+    if (event.key === fontKey || event.key === null) {
+      fontSize = readFontSize();
+      applyFontSize();
+      window.dispatchEvent(new Event('resize'));
+    }
   });
   document.addEventListener('DOMContentLoaded', () => {
     picker = document.getElementById('appearance');
-    if (!picker) return;
-    picker.value = preference;
-    picker.addEventListener('change', () => {
-      preference = picker.value;
-      apply();
-      try { localStorage.setItem(key, preference); } catch {}
-    });
+    if (picker) {
+      picker.value = preference;
+      picker.addEventListener('change', () => {
+        preference = picker.value;
+        apply();
+        try { localStorage.setItem(key, preference); } catch {}
+      });
+    }
+    fontPicker = document.getElementById('font-size');
+    if (fontPicker) {
+      fontPicker.value = fontSize;
+      fontPicker.addEventListener('change', () => {
+        if (!fontSizes.has(fontPicker.value)) {
+          fontPicker.value = fontSize;
+          return;
+        }
+        fontSize = fontPicker.value;
+        applyFontSize();
+        try { localStorage.setItem(fontKey, fontSize); } catch {}
+        window.dispatchEvent(new Event('resize'));
+      });
+    }
   });
 })();
 

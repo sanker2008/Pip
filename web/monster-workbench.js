@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { avatarPresets } from './avatar-presets.js';
 
 const live = run => run.status === 'running' || run.status === 'queued';
@@ -6,9 +7,9 @@ export const activityRuns = runs => [...runs].sort((a, b) => priority(a) - prior
 
 export function botActivity(botId, runs) {
   const run = activityRuns(runs.filter(item => item.botId === botId && live(item)))[0];
-  if (!run) return { kind: 'idle', label: '待命', run: null };
-  if (run.waitingForPermission) return { kind: 'waiting', label: '等待授权', run };
-  return { kind: run.status, label: run.status === 'queued' ? '排队中' : '工作中', run };
+  if (!run) return { kind: 'idle', label: t('待命'), run: null };
+  if (run.waitingForPermission) return { kind: 'waiting', label: t('等待授权'), run };
+  return { kind: run.status, label: run.status === 'queued' ? t('排队中') : t('工作中'), run };
 }
 
 export function workbenchSummary({ bots, runs, bindings }) {
@@ -145,7 +146,7 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
         '<button type="button" class="market-monster" data-action="recruit" data-id="' + preset.path +
         '" data-x="' + x + '" data-y="' + y + '" data-scale="' + scale + '" data-z="' + z +
         (x > 86 ? '" data-edge="right' : '') +
-        '" aria-label="使用' + html(preset.name) + '外观"><span>' + html(preset.name) + '</span><b class="npc-say" aria-hidden="true">选我！</b><img loading="lazy" decoding="async" src="./' +
+        '" aria-label="' + html(t('使用{0}外观', preset.name)) + '"><span>' + html(preset.name) + `</span><b class="npc-say" aria-hidden="true">${t('选我！')}</b><img loading="lazy" decoding="async" src="./` +
         preset.path + '" alt="" width="58" height="58"></button>').join('') + '</div>';
   }
 
@@ -209,9 +210,9 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
 
   function overview() {
     const summary = workbenchSummary(state.data);
-    const items = [[summary.companions, '伙伴'], [summary.active, '进行中'], [summary.projects, '项目']].filter(([count]) => count > 0);
+    const items = [[summary.companions, t('伙伴')], [summary.active, t('进行中')], [summary.projects, t('项目')]].filter(([count]) => count > 0);
     if (!items.length) return '';
-    return '<div class="cave-overview"><div class="cave-counts" aria-label="工作台概览">' +
+    return `<div class="cave-overview"><div class="cave-counts" aria-label="${t('工作台概览')}">` +
       items.map(([count, label]) => '<span><strong>' + count + '</strong>' + label + '</span>').join('') + '</div></div>';
   }
 
@@ -223,18 +224,18 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
       .slice(0, 2);
     const items = [...waitingRuns, ...failedRuns];
     if (!items.length) return '';
-    return '<section class="wb-attention" aria-label="待我处理">' +
+    return `<section class="wb-attention" aria-label="${t('待我处理')}">` +
       '<div class="wb-attention-head">' + iconMarkup('alert-circle') +
-      '<strong>待我处理（' + items.length + '）</strong></div>' +
+      `<strong>${t('待我处理（')}` + items.length + '）</strong></div>' +
       '<div class="wb-attention-list">' + items.map(run => {
         const waiting = live(run) && run.waitingForPermission;
         const kind = waiting ? 'waiting' : 'failed';
-        const label = waiting ? '等待授权' : '执行失败';
+        const label = waiting ? t('等待授权') : t('执行失败');
         const detailHref = '#runs/' + encodeURIComponent(run.id);
         const actions = waiting && run.threadId
-          ? '<a class="button primary compact" href="' + html(chatHref(run.threadId, run.id)) + '">立即审批</a>'
+          ? '<a class="button primary compact" href="' + html(chatHref(run.threadId, run.id)) + `">${t('立即审批')}</a>`
           : '<a class="button ' + (waiting ? 'primary ' : '') + 'compact" href="' + detailHref + '">' +
-            (waiting ? '去处理' : '查看详情') + '</a>';
+            (waiting ? t('去处理') : t('查看详情')) + '</a>';
         return '<div class="wb-attention-item" data-status="' + kind + '">' +
           '<span class="chip ' + kind + '">' + html(label) + '</span>' +
           '<span class="wb-attention-bot">' + html(botName(run.botId)) + '</span>' +
@@ -257,17 +258,17 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
         '<div><strong>' + html(activity.run.title) + '</strong>' + snippet + '</div></a>';
     } else if (latestFinished) {
       activityMarkup = '<a class="wb-bot-run is-recent" href="#runs/' + encodeURIComponent(latestFinished.id) + '">' +
-        '<div><span class="wb-bot-recent-label">最近 · ' + html(formatDate(latestFinished.createdAt)) + '</span>' +
+        `<div><span class="wb-bot-recent-label">${t('最近 ·')} ` + html(formatDate(latestFinished.createdAt)) + '</span>' +
         '<strong>' + html(latestFinished.title) + '</strong></div></a>';
     } else {
-      activityMarkup = '<p class="wb-bot-instructions">' + html(bot.instructions || '尚未填写工作说明。') + '</p>';
+      activityMarkup = '<p class="wb-bot-instructions">' + html(bot.instructions || t('尚未填写工作说明。')) + '</p>';
     }
     return '<article class="wb-bot-card" data-status="' + html(activity.kind) + '">' +
       botAvatar(bot) +
       '<span class="wb-number" aria-hidden="true">' + String(index + 1).padStart(2,'0') + '</span>' +
       '<div class="wb-bot-card-head"><h3><button type="button" data-action="bot-chat" data-id="' + html(bot.id) +
-        '" class="wb-bot-chat" aria-label="与' + html(bot.name) + '进入对话">' + html(bot.name) + '</button></h3>' +
-        '<a class="wb-profile" data-focus-key="profile-' + html(bot.id) + '" href="' + href + '">档案</a></div>' +
+        '" class="wb-bot-chat" aria-label="' + html(t('与{0}进入对话', bot.name)) + '">' + html(bot.name) + '</button></h3>' +
+        '<a class="wb-profile" data-focus-key="profile-' + html(bot.id) + '" href="' + href + `">${t('档案')}</a></div>` +
       '<div class="wb-bot-activity">' + activityMarkup + '</div>' +
       '<div class="wb-bot-meta"><span class="chip ' + html(activity.kind) + '">' + html(activity.label) + '</span>' +
         '<small>' + html(engineLabel ? engineLabel(bot) : bot.engine || 'Codex') + '</small></div></article>';
@@ -286,7 +287,7 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
   }
 
   function progressPanel(progressFilter = 'all') {
-    const tabs = [['all', '全部'], ['active', '进行中'], ['completed', '已完成']];
+    const tabs = [['all', t('全部')], ['active', t('进行中')], ['completed', t('已完成')]];
     const sorted = [...state.data.runs].sort((a, b) => lastActivityAt(b).localeCompare(lastActivityAt(a)));
     const filtered = sorted.filter(run => {
       if (progressFilter === 'active') return live(run);
@@ -294,25 +295,25 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
       return true;
     });
     const items = filtered.slice(0, 8);
-    const emptyText = progressFilter === 'active' ? '当前没有进行中的任务。'
-      : progressFilter === 'completed' ? '还没有已完成的任务。'
-        : '还没有工作记录，点任意伙伴即可开始协作。';
+    const emptyText = progressFilter === 'active' ? t('当前没有进行中的任务。')
+      : progressFilter === 'completed' ? t('还没有已完成的任务。')
+        : t('还没有工作记录，点任意伙伴即可开始协作。');
     const body = items.length ? '<div class="wb-progress-list">' + items.map(run => {
       const kind = runKind(run);
-      const chipLabel = kind === 'waiting' ? '等待授权' : statusText(run.status);
+      const chipLabel = kind === 'waiting' ? t('等待授权') : statusText(run.status);
       const detailHref = '#runs/' + encodeURIComponent(run.id);
       return '<article class="wb-progress-item" data-status="' + html(kind) + '">' +
         '<div class="wb-progress-meta"><span class="chip ' + html(kind) + '">' + html(chipLabel) + '</span>' +
           '<span class="wb-progress-bot">' + html(botName(run.botId)) + '</span>' +
           '<time datetime="' + html(lastActivityAt(run)) + '">' + html(formatDate(lastActivityAt(run))) + '</time></div>' +
         '<a class="wb-progress-title" href="' + detailHref + '">' + html(run.title) +
-          (run.status === 'completed' ? '<span class="visually-hidden"> · 查看产出</span>' : '') + '</a></article>';
+          (run.status === 'completed' ? `<span class="visually-hidden"> ${t('· 查看产出')}</span>` : '') + '</a></article>';
     }).join('') + '</div>' : '<p class="wb-progress-empty">' + html(emptyText) + '</p>';
 
-    return '<section class="wb-progress-panel" aria-label="最新工作进度">' +
+    return `<section class="wb-progress-panel" aria-label="${t('最新工作进度')}">` +
       '<header class="wb-progress-head">' +
-        '<div><h2>最新工作进度</h2><a class="wb-more-link" href="#runs">全部记录 ' + iconMarkup('arrow-right') + '</a></div>' +
-        '<div class="status-filters" role="group" aria-label="按进度筛选">' +
+        `<div><h2>${t('最新工作进度')}</h2><a class="wb-more-link" href="#runs">${t('全部记录')} ` + iconMarkup('arrow-right') + '</a></div>' +
+        `<div class="status-filters" role="group" aria-label="${t('按进度筛选')}">` +
           tabs.map(([id, label]) =>
             '<button type="button" data-action="progress-filter" data-id="' + id + '" aria-pressed="' + (progressFilter === id) + '">' + label + '</button>'
           ).join('') +
@@ -326,28 +327,28 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
     const runs = activityRuns(state.data.runs).filter(live).slice(0, 3);
     const completed = state.data.runs.filter(run => run.status === 'completed').sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 2);
     const waiting = workbenchSummary(state.data).waiting;
-    const jobsSection = runs.length || waiting ? '<section class="cave-job-board"><header><h2>任务</h2><a href="#runs" aria-label="查看全部运行记录">' + iconMarkup('arrow-right') + '</a></header>' +
-      (waiting ? '<p class="activity-attention">' + iconMarkup('alert-circle') + waiting + ' 项待确认</p>' : '') +
+    const jobsSection = runs.length || waiting ? `<section class="cave-job-board"><header><h2>${t('任务')}</h2><a href="#runs" aria-label="${t('查看全部运行记录')}">` + iconMarkup('arrow-right') + '</a></header>' +
+      (waiting ? '<p class="activity-attention">' + iconMarkup('alert-circle') + waiting + ` ${t('项待确认')}</p>` : '') +
       (runs.length ? '<div class="activity-list">' + runs.map(run => {
         const kind = run.waitingForPermission && live(run) ? 'waiting' : run.status;
         return '<a class="activity-item cave-job ' + kind + '" href="' + (run.roomId && !run.waitingForPermission ? '#room/' + encodeURIComponent(run.roomId) : '#runs/' + encodeURIComponent(run.id)) + '"><div class="activity-item-head">' +
-          badge(kind === 'waiting' ? '等待授权' : statusText(run.status), kind) + '</div><strong>' + html(run.title) +
-          '</strong><span>' + html(botName(run.botId)) + '</span>' + (kind === 'waiting' ? '<b class="cave-review-action">去处理 ' + iconMarkup('arrow-right') + '</b>' :
+          badge(kind === 'waiting' ? t('等待授权') : statusText(run.status), kind) + '</div><strong>' + html(run.title) +
+          '</strong><span>' + html(botName(run.botId)) + '</span>' + (kind === 'waiting' ? `<b class="cave-review-action">${t('去处理')} ` + iconMarkup('arrow-right') + '</b>' :
           '<time datetime="' + html(run.createdAt) + '">' + html(formatDate(run.createdAt)) + '</time>') + '</a>';
       }).join('') + '</div>' : '') + '</section>' : '';
-    const deliverySection = completed.length ? '<section class="cave-delivery"><header><h2>已完成</h2>' + iconMarkup('folder') + '</header>' +
+    const deliverySection = completed.length ? `<section class="cave-delivery"><header><h2>${t('已完成')}</h2>` + iconMarkup('folder') + '</header>' +
       completed.map(run => '<a class="cave-delivery-file" href="#runs/' + encodeURIComponent(run.id) + '">' + iconMarkup('folder') +
-      '<div><strong>' + html(run.title) + '</strong><span>' + html(botName(run.botId)) + ' · 已完成</span></div>' + iconMarkup('arrow-right') + '</a>').join('') +
+      '<div><strong>' + html(run.title) + '</strong><span>' + html(botName(run.botId)) + ` ${t('· 已完成')}</span></div>` + iconMarkup('arrow-right') + '</a>').join('') +
       '</section>' : '';
     return jobsSection + deliverySection +
-      (!jobsSection ? '<a class="cave-conversation" href="#runs">' + iconMarkup('terminal') + '<span>运行记录</span>' + iconMarkup('arrow-right') + '</a>' : '') +
-      '<a class="cave-conversation" href="./chat">' + iconMarkup('conversation') + '<span>打开会话</span>' + iconMarkup('arrow-right') + '</a>';
+      (!jobsSection ? '<a class="cave-conversation" href="#runs">' + iconMarkup('terminal') + `<span>${t('运行记录')}</span>` + iconMarkup('arrow-right') + '</a>' : '') +
+      '<a class="cave-conversation" href="./chat">' + iconMarkup('conversation') + `<span>${t('打开会话')}</span>` + iconMarkup('arrow-right') + '</a>';
   }
 
   function empty() {
     return '<div class="empty-state wb-empty">' + iconMarkup('robot') +
-      '<h2>还没有工作伙伴</h2><p>创建一个伙伴，绑定项目后即可开始对话、安排工作并追踪产出进度。</p>' +
-      action('＋ 添加伙伴', 'bot-new', '', 'primary') + '</div>';
+      `<h2>${t('还没有工作伙伴')}</h2><p>${t('创建一个伙伴，绑定项目后即可开始对话、安排工作并追踪产出进度。')}</p>` +
+      action(t('＋ 添加伙伴'), 'bot-new', '', 'primary') + '</div>';
   }
 
   return { overview, attentionBanner, progressPanel, market, placeMarket, hopMarket, card, sidebar, empty, scene,

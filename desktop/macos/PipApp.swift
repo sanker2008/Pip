@@ -3,6 +3,21 @@ import WebKit
 
 typealias JSON = [String: Any]
 
+private enum MacLanguage {
+    static var english: Bool { UserDefaults.standard.string(forKey: "PipInterfaceLanguage") == "en" }
+    static let catalog: [String: String] = {
+        guard let file = Bundle.main.resourceURL?.appendingPathComponent("service/web/en.json"),
+              let data = try? Data(contentsOf: file),
+              let entries = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return entries
+    }()
+    static func text(_ source: String) -> String {
+        let key = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard english, let value = catalog[key] else { return source }
+        return source.replacingOccurrences(of: key, with: value)
+    }
+}
+
 final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     var window: NSWindow!
     var web: WKWebView!
@@ -18,27 +33,30 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         item.target = self
         return item
     }
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
+    private func setUpMenus() {
         let menu = NSMenu()
         let appMenu = NSMenu(title: "Pip")
-        appMenu.addItem(action("打开工作台", #selector(showWindow), key: "1"))
-        appMenu.addItem(action("连接设置", #selector(settings), key: ","))
-        appMenu.addItem(action("远程设备", #selector(devices)))
-        appMenu.addItem(action("重新连接工作台", #selector(connect), key: "r"))
-        appMenu.addItem(action("停止后台服务…", #selector(stopBackend)))
+        appMenu.addItem(action(MacLanguage.text("打开工作台"), #selector(showWindow), key: "1"))
+        appMenu.addItem(action(MacLanguage.text("连接设置"), #selector(settings), key: ","))
+        appMenu.addItem(action(MacLanguage.text("远程设备"), #selector(devices)))
+        appMenu.addItem(action(MacLanguage.text("重新连接工作台"), #selector(connect), key: "r"))
+        appMenu.addItem(action(MacLanguage.text("停止后台服务…"), #selector(stopBackend)))
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "退出 Pip", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: MacLanguage.text("退出 Pip"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(withTitle: "Pip", action: nil, keyEquivalent: "").submenu = appMenu
-        let edit = NSMenu(title: "编辑")
-        for (title, selector, key) in [("撤销","undo:","z"), ("剪切","cut:","x"), ("复制","copy:","c"), ("粘贴","paste:","v"), ("全选","selectAll:","a")] {
+        let edit = NSMenu(title: MacLanguage.text("编辑"))
+        for (title, selector, key) in [(MacLanguage.text("撤销"),"undo:","z"), (MacLanguage.text("剪切"),"cut:","x"), (MacLanguage.text("复制"),"copy:","c"), (MacLanguage.text("粘贴"),"paste:","v"), (MacLanguage.text("全选"),"selectAll:","a")] {
             edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
         }
-        menu.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
+        menu.addItem(withTitle: MacLanguage.text("编辑"), action: nil, keyEquivalent: "").submenu = edit
         NSApp.mainMenu = menu
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.title = "Pip"
         statusItem.menu = appMenu.copy() as? NSMenu
+    }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        setUpMenus()
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 780),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.minSize = NSSize(width: 680, height: 480)
@@ -51,7 +69,7 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         container.blendingMode = .behindWindow
         container.state = .followsWindowActiveState
         let configuration = WKWebViewConfiguration()
-        configuration.applicationNameForUserAgent = "PipDesktop/1.0"
+        configuration.applicationNameForUserAgent = MacLanguage.english ? "PipDesktop/1.0 PipLocale/en" : "PipDesktop/1.0"
         web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -108,13 +126,13 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
                 process.waitUntilExit()
                 guard process.terminationStatus == 0, let json = try JSONSerialization.jsonObject(with: data) as? JSON else {
                     let message = String(data: reason, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    throw NSError(domain: "Pip", code: 1, userInfo: [NSLocalizedDescriptionKey: message.isEmpty ? "后台服务响应无效。" : message])
+                    throw NSError(domain: "Pip", code: 1, userInfo: [NSLocalizedDescriptionKey: message.isEmpty ? MacLanguage.text("后台服务响应无效。") : message])
                 }
                 DispatchQueue.main.async { completion(json) }
             } catch {
                 DispatchQueue.main.async {
                     if let onError = onError { onError(error.localizedDescription) }
-                    else { self.message("无法完成操作", error.localizedDescription) }
+                    else { self.message(MacLanguage.text("无法完成操作"), error.localizedDescription) }
                 }
             }
         }
@@ -123,17 +141,17 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = info
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: MacLanguage.text("好"))
         alert.runModal()
     }
     @objc func connect() {
         guard !connecting else { return }
         connecting = true
         status.isHidden = false
-        status.stringValue = "正在连接 Pip 工作台…"
+        status.stringValue = MacLanguage.text("正在连接 Pip 工作台…")
         host(["open"], onError: { error in
             self.connecting = false
-            self.status.stringValue = "工作台尚未连接。\n" + error
+            self.status.stringValue = MacLanguage.text("工作台尚未连接。\n") + error
         }) { state in self.openSession(state) }
     }
     private func openSession(_ state: JSON, connectionApplied: Bool = false) {
@@ -141,7 +159,7 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
               let session = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": cookie], for: url).first else {
             connecting = false
             status.isHidden = false
-            status.stringValue = "本机会话数据无效。请从 Pip 菜单重新连接。"
+            status.stringValue = MacLanguage.text("本机会话数据无效。请从 Pip 菜单重新连接。")
             return
         }
         origin = url
@@ -184,7 +202,7 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         guard !connecting, window.attachedSheet == nil, let source = web.url,
               source.path == "/", source.fragment == "settings/connection" else { return }
         let panel = NSOpenPanel()
-        panel.title = "选择 Codex 可执行文件"
+        panel.title = MacLanguage.text("选择 Codex 可执行文件")
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.treatsFilePackagesAsDirectories = true
@@ -197,23 +215,31 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
     }
     @objc func stopBackend() {
         let alert = NSAlert()
-        alert.messageText = "停止 Pip 后台服务？"
-        alert.informativeText = "正在运行的任务可能中断。服务停止期间无法远程访问或执行定时工作。"
-        alert.addButton(withTitle: "取消")
-        alert.addButton(withTitle: "停止服务")
+        alert.messageText = MacLanguage.text("停止 Pip 后台服务？")
+        alert.informativeText = MacLanguage.text("正在运行的任务可能中断。服务停止期间无法远程访问或执行定时工作。")
+        alert.addButton(withTitle: MacLanguage.text("取消"))
+        alert.addButton(withTitle: MacLanguage.text("停止服务"))
         if alert.runModal() == .alertSecondButtonReturn {
             host(["shutdown"]) { _ in self.web.stopLoading(); self.origin = nil
-                self.web.isHidden = true; self.status.isHidden = false; self.status.stringValue = "后台服务已停止。选择「Pip → 重新连接工作台」可启动。" }
+                self.web.isHidden = true; self.status.isHidden = false; self.status.stringValue = MacLanguage.text("后台服务已停止。选择「Pip → 重新连接工作台」可启动。") }
         }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         web.isHidden = false
         status.isHidden = true
+        guard let host = origin, let url = webView.url,
+              url.scheme == host.scheme, url.host == host.host, url.port == host.port else { return }
+        webView.evaluateJavaScript("localStorage.getItem('pip.language')") { [weak self] value, _ in
+            guard let app = self, let language = value as? String,
+                  ["en", "zh-CN"].contains(language), MacLanguage.english != (language == "en") else { return }
+            UserDefaults.standard.set(language, forKey: "PipInterfaceLanguage")
+            app.setUpMenus()
+        }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         if (error as NSError).code == NSURLErrorCancelled { return }
         status.isHidden = false
-        status.stringValue = "工作台连接失败。请从 Pip 菜单重新连接。"
+        status.stringValue = MacLanguage.text("工作台连接失败。请从 Pip 菜单重新连接。")
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -263,7 +289,7 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
                 completionHandler(target.temporary)
             } catch {
                 completionHandler(nil)
-                self.message("无法保存下载", error.localizedDescription)
+                self.message(MacLanguage.text("无法保存下载"), error.localizedDescription)
             }
         }
     }
@@ -277,16 +303,16 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         guard let target = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
         do {
             if let copy = try target.save() {
-                message("目标文件已变化", "下载已另存为：\n" + copy.path)
+                message(MacLanguage.text("目标文件已变化"), MacLanguage.text("下载已另存为：\n") + copy.path)
             }
         } catch {
-            message("保存失败", error.localizedDescription)
+            message(MacLanguage.text("保存失败"), error.localizedDescription)
         }
         target.discard()
     }
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         downloads.removeValue(forKey: ObjectIdentifier(download))?.discard()
-        if (error as NSError).code != NSURLErrorCancelled { message("下载失败", error.localizedDescription) }
+        if (error as NSError).code != NSURLErrorCancelled { message(MacLanguage.text("下载失败"), error.localizedDescription) }
     }
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
                  completionHandler: @escaping ([URL]?) -> Void) {
@@ -299,7 +325,7 @@ final class PipApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
                  completionHandler: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.messageText = message
-        alert.addButton(withTitle: "确认"); alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: MacLanguage.text("确认")); alert.addButton(withTitle: MacLanguage.text("取消"))
         alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
     }
 }

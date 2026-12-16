@@ -1,13 +1,16 @@
+import { locale, t } from './i18n.js';
 import { createForms } from './pip-forms.js';
 import { createSettings } from './pip-settings.js';
 import { icon, insertSwarmCommand, setWorkspacePage, workspaceNav } from './workspace.js';
 import { avatarPath, botActivity, createMonsterWorkbench, restPeriod, workbenchSummary } from './monster-workbench.js';
 import { applyAvatarBackgrounds, avatarBackground, avatarPresets } from './avatar-presets.js';
 import { createMemoryPanel } from './bot-memory.js';
+import { setupComputers } from './computers.js';
 
 const $ = id => document.getElementById(id);
 const wb = 'api/workbench';
 const remote = location.pathname.startsWith('/link/');
+const computers = remote ? setupComputers() : null;
 const isDesktop = navigator.userAgent.includes('PipDesktop/1.0') && !remote;
 const engineOf = bot => bot?.engine === 'antigravity' ? 'antigravity' : 'codex';
 const engineLabel = bot => engineOf(bot) === 'antigravity' ? 'Antigravity' : 'Codex';
@@ -22,16 +25,16 @@ const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({
 })[c]);
 const idPath = (collection, id) => wb + '/' + collection + '/' + encodeURIComponent(id);
 const chat = (thread, run) => './chat?' + new URLSearchParams({thread, ...(run ? {run} : {})});
-const statuses = { queued:'排队中', running:'执行中', completed:'已完成', failed:'执行失败', interrupted:'已停止' };
-const dateTime = value => value ? new Intl.DateTimeFormat('zh-CN', {
+const statuses = { queued:t('排队中'), running:t('执行中'), completed:t('已完成'), failed:t('执行失败'), interrupted:t('已停止') };
+const dateTime = value => value ? new Intl.DateTimeFormat(locale, {
   ...(new Date(value).getFullYear() !== new Date().getFullYear() ? {year:'numeric'} : {}),
   month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23',
 }).format(new Date(value)) : '—';
 const byId = (collection, id) => state.data[collection].find(entry => entry.id === id);
-const botName = id => byId('bots', id)?.name ?? '已移除的伙伴';
+const botName = id => byId('bots', id)?.name ?? t('已移除的伙伴');
 const roleTemplates = {
-  writer: { name:'编剧', instructions:'根据项目中的人物设定和已有剧情撰写剧本，保持角色和情节连贯，按集整理分场稿。', skills:[] },
-  artist: { name:'美术', instructions:'根据定稿剧本和角色参考图制作场景与角色资产，保持风格一致，并按集整理产出。', skills:['newapi-imagegen'] },
+  writer: { name:t('编剧'), instructions:t('根据项目中的人物设定和已有剧情撰写剧本，保持角色和情节连贯，按集整理分场稿。'), skills:[] },
+  artist: { name:t('美术'), instructions:t('根据定稿剧本和角色参考图制作场景与角色资产，保持风格一致，并按集整理产出。'), skills:['newapi-imagegen'] },
 };
 let refreshRequest;
 let snapshot = '';
@@ -44,10 +47,10 @@ let landingPage = 'team';
 let drawerOpen = false;
 let progressFilter = 'all';
 const filters = {
-  runs: {query:'', status:'all', labels:[['all','全部'],['attention','等我处理'],['active','进行中'],['completed','已完成'],['failed','执行失败'],['interrupted','已停止']]},
-  team: {query:'', status:'all', labels:[['all','全部'],['active','工作中'],['idle','待命']]},
+  runs: {query:'', status:'all', labels:[['all',t('全部')],['attention',t('等我处理')],['active',t('进行中')],['completed',t('已完成')],['failed',t('执行失败')],['interrupted',t('已停止')]]},
+  team: {query:'', status:'all', labels:[['all',t('全部')],['active',t('工作中')],['idle',t('待命')]]},
 };
-const pageNames = {room:'对话',runs:'运行记录',team:'工作台',settings:'设置'};
+const pageNames = {room:t('对话'),runs:t('运行记录'),team:t('工作台'),settings:t('设置')};
 const routeId = (page, id) => '#' + (page === 'team' ? 'bot' : page) + '/' + encodeURIComponent(id);
 const viewId = Array.from(crypto.getRandomValues(new Uint8Array(12)), n => n.toString(16).padStart(2,'0')).join('');
 
@@ -60,11 +63,12 @@ async function api(path, method = 'GET', body, signal) {
   signal?.throwIfAborted();
   if (!resp.ok) {
     if (resp.status === 401 && path !== 'api/pair') gate(true);
-    throw Object.assign(new Error(result?.error || '工作台请求失败（' + resp.status + '）。'), {status:resp.status,code:result?.code});
+    throw Object.assign(new Error(t(result?.error) || t('工作台请求失败（') + resp.status + t('）。')), {status:resp.status,code:result?.code});
   }
   return result;
 }
 function gate(needPair, message = '') {
+  if (needPair) computers?.revoked();
   document.body?.classList?.remove('cave-home');
   drawerOpen = false;
   state.online = false;
@@ -84,14 +88,14 @@ function gate(needPair, message = '') {
   forms.clearDetail();
   rendered.clear();
   for (const id of ['content','inspector-body','inspector-heading','workspace-device']) $(id).replaceChildren();
-  $('workspace-device').textContent = '本机服务';
+  $('workspace-device').textContent = t('本机服务');
   $('shell').hidden = true;
   $('gate').hidden = false;
   $('pair').hidden = !needPair || remote;
   $('reconnect').hidden = needPair && !remote;
   $('gate-description').textContent = needPair ? remote ?
-    '请在电脑的远程访问设置中生成配对二维码，用这台设备扫码并在电脑上确认。' :
-    '输入电脑上的 8 位配对码，即可管理伙伴和安排工作。' : '请确认电脑上的 Pip 服务已启动，然后重新连接。';
+    t('请在电脑的远程访问设置中生成配对二维码，用这台设备扫码并在电脑上确认。') :
+    t('输入电脑上的 8 位配对码，即可管理伙伴和安排工作。') : t('请确认电脑上的 Pip 服务已启动，然后重新连接。');
   $('gate-error').textContent = message;
 }
 function toast(message) {
@@ -102,12 +106,12 @@ function toast(message) {
 }
 function projectLabel(item) {
   return state.engines[engineOf(item.engine ? item : byId('bots',item.botId))].projects.find(p => p.id === item.projectId)?.name ??
-    (item.cwd ? item.cwd.split(/[/\\]/).filter(Boolean).at(-1) || item.cwd : '默认工作目录');
+    (item.cwd ? item.cwd.split(/[/\\]/).filter(Boolean).at(-1) || item.cwd : t('默认工作目录'));
 }
 function scheduleLabel(task) {
-  if (task.schedule.kind === 'now') return '按需执行';
+  if (task.schedule.kind === 'now') return t('按需执行');
   if (task.schedule.kind === 'once') return dateTime(task.schedule.at);
-  return '每天 ' + task.schedule.time;
+  return `${t('每天')} ` + task.schedule.time;
 }
 const empty = message => '<p class="empty">' + html(message) + '</p>';
 function action(label, name, id, css='') {
@@ -152,32 +156,32 @@ function matchesRunFilter(run, filter) {
 function runRow(run, selected) {
   const waiting = liveRun(run) && run.waitingForPermission;
   return row(routeId('runs',run.id), run.title, [botName(run.botId),projectLabel(run),dateTime(run.createdAt)].join(' · '),
-    chip(waiting ? '等待授权' : statuses[run.status] || run.status,waiting ? 'waiting' : run.status),selected);
+    chip(waiting ? t('等待授权') : statuses[run.status] || run.status,waiting ? 'waiting' : run.status),selected);
 }
 function roomList(botId) {
   const rooms = (state.data.rooms || []).filter(room => !botId || room.botIds.includes(botId)).toReversed();
   if (!rooms.length) return '';
-  return '<section class="settings-section"><h3>我的对话</h3>' + rooms.map(room =>
-    '<a class="binding-row" href="#room/' + encodeURIComponent(room.id) + '">' + html(room.title) +
-    ' <small>' + (room.botIds.length > 1 ? '群聊' : '私聊') + '</small></a>').join('') + '</section>';
+  return `<section><h3>${t('我的对话')}</h3><div class="sheet">` + rooms.map(room =>
+    '<a class="row" href="#room/' + encodeURIComponent(room.id) + '"><span class="row-main"><strong>' + html(room.title) +
+    '</strong></span><small>' + (room.botIds.length > 1 ? t('群聊') : t('私聊')) + '</small></a>').join('') + '</div></section>';
 }
 
 function newRoom(group, botId) {
   const dialog = $('dialog');
-  $('dialog-title').textContent = group ? '发起群聊' : '新建对话';
-  $('dialog-body').innerHTML = '<form class="detail-stack"><label class="field">对话名称<input name="title" maxlength="120" placeholder="' +
-    (group ? '例如：新品发布' : '例如：选题讨论') + '"></label>' +
-    (group ? '<fieldset class="room-members"><legend>群成员</legend><div class="room-member-list">' + state.data.bots.map(bot =>
+  $('dialog-title').textContent = group ? t('发起群聊') : t('新建对话');
+  $('dialog-body').innerHTML = `<form class="detail-stack"><label class="field">${t('对话名称')}<input name="title" maxlength="120" placeholder="` +
+    (group ? t('例如：新品发布') : t('例如：选题讨论')) + '"></label>' +
+    (group ? `<fieldset class="room-members"><legend>${t('群成员')}</legend><div class="room-member-list">` + state.data.bots.map(bot =>
       '<label><input type="checkbox" name="members" value="' + html(bot.id) + '"><span>' + html(bot.name) + '</span></label>').join('') + '</div></fieldset>' : '') +
-    '<p role="alert"></p><button class="primary">开始对话</button></form>';
+    `<p role="alert"></p><button class="primary">${t('开始对话')}</button></form>`;
   const form = $('dialog-body').querySelector('form');
   form.onsubmit = async event => {
     event.preventDefault();
     const fields = new FormData(form);
     const botIds = group ? fields.getAll('members') : [botId];
     const error = form.querySelector('[role=alert]');
-    if (group && botIds.length < 2) { error.textContent = '请选择至少两位伙伴。'; return; }
-    const title = fields.get('title').trim() || (group ? '伙伴群聊' : '与' + botName(botId) + '的对话');
+    if (group && botIds.length < 2) { error.textContent = t('请选择至少两位伙伴。'); return; }
+    const title = fields.get('title').trim() || (group ? t('伙伴群聊') : t('与{0}的对话', botName(botId)));
     event.submitter.disabled = true;
     try {
       const room = await api(wb + '/rooms','POST',{title,botIds});
@@ -193,10 +197,10 @@ const roomDrafts = new Map();
 const roomAttachments = new Map();
 const coordinationRecipient = 'coordinate-group';
 const roomStageLabels = {
-  planning: '任务分工', work: '执行任务', review: '核对结果',
-  question: '定向追问', summary: '群内汇总', swarm: 'Antigravity Swarm',
+  planning: t('任务分工'), work: t('执行任务'), review: t('核对结果'),
+  question: t('定向追问'), summary: t('群内汇总'), swarm: 'Antigravity Swarm',
 };
-const swarmWorkerLabels = { adding: '正在加入', added: '已加入', failed: '加入失败' };
+const swarmWorkerLabels = { adding: t('正在加入'), added: t('已加入'), failed: t('加入失败') };
 const roomImageLimit = 3 * 1024 * 1024;
 const roomImageMax = 3;
 let composingRoom;
@@ -212,17 +216,17 @@ function renderRoomAttachments() {
   const list = currentRoomImages();
   box.hidden = !list.length;
   update('room-attachments', list.map((item, idx) =>
-    '<div class="room-attachment-tile"><img src="' + html(item.url) + '" alt="' + html(item.name || '待发送图片') + '">' +
-    '<button type="button" class="room-attachment-remove" data-action="room-remove-image" data-id="' + idx + '" aria-label="移除图片">×</button></div>'
+    '<div class="room-attachment-tile"><img src="' + html(item.url) + '" alt="' + html(item.name || t('待发送图片')) + '">' +
+    '<button type="button" class="room-attachment-remove" data-action="room-remove-image" data-id="' + idx + `" aria-label="${t('移除图片')}">×</button></div>`
   ).join(''));
 }
 async function addRoomFiles(files) {
   if (!composingRoom) return;
   const list = currentRoomImages();
   for (const file of files) {
-    if (list.length >= roomImageMax) { toast('每条消息最多添加 3 张图片。'); break; }
+    if (list.length >= roomImageMax) { toast(t('每条消息最多添加 3 张图片。')); break; }
     if (!/^image\/(jpeg|png|webp)$/.test(file.type) || !file.size || file.size > roomImageLimit) {
-      toast('请选择不超过 3 MB 的 JPG、PNG 或 WebP 图片。');
+      toast(t('请选择不超过 3 MB 的 JPG、PNG 或 WebP 图片。'));
       continue;
     }
     try {
@@ -238,11 +242,15 @@ async function addRoomFiles(files) {
       if (currentRoomImages().length >= roomImageMax) break;
       currentRoomImages().push({ url, name: file.name || 'image' });
     } catch {
-      toast('无法读取图片，请选择其他图片。');
+      toast(t('无法读取图片，请选择其他图片。'));
     }
   }
   renderRoomAttachments();
 }
+function isRoomNearLatest(scroller) {
+  return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+}
+
 function updateRoomCommands(room) {
   const botId = room?.botIds.length === 1 ? room.botIds[0] : $('room-recipient').value;
   const eligible = botId !== coordinationRecipient && room?.botIds.includes(botId) &&
@@ -253,7 +261,14 @@ function updateRoomCommands(room) {
   roomCommandRequest?.abort();
   roomCommandRequest = null;
   const tools = $('room-swarm-tools');
-  tools.hidden = true;
+  const setToolsHidden = hidden => {
+    if (tools.hidden === hidden) return;
+    const scroller = $('room-scroll');
+    const atLatest = isRoomNearLatest(scroller);
+    tools.hidden = hidden;
+    if (atLatest) scroller.scrollTop = scroller.scrollHeight;
+  };
+  setToolsHidden(true);
   if (!key) return;
   const request = new AbortController();
   roomCommandRequest = request;
@@ -263,7 +278,7 @@ function updateRoomCommands(room) {
       const {availableCommands} = await api(idPath('rooms',room.id) + '/commands','POST',{botId},request.signal);
       if (request.signal.aborted) return;
       if (Array.isArray(availableCommands)) {
-        tools.hidden = !availableCommands.includes('swarm');
+        setToolsHidden(!availableCommands.includes('swarm'));
         return;
       }
     } catch {
@@ -279,9 +294,11 @@ function drawRoom(id) {
   $('room-compose').hidden = !room;
   $('room-delete').hidden = !room;
   $('room-delete').dataset.id = id;
-  $('room-title').textContent = room?.title || '找不到这段对话';
+  $('room-title').textContent = room?.title || t('找不到这段对话');
   $('room-members').textContent = room?.botIds.map(botName).join('、') || '';
   const memberIds = room?.botIds.filter(id => byId('bots',id)) || [];
+  update('room-avatar', memberIds.length === 1 ? botAvatar(byId('bots',memberIds[0]),true) :
+    memberIds.length ? '<span class="bot-avatar">' + icon('conversation') + '</span>' : '');
   const roomChanged = composingRoom !== id;
   if (roomChanged) {
     if (composingRoom) roomDrafts.set(composingRoom, $('room-text').value);
@@ -293,9 +310,9 @@ function drawRoom(id) {
   $('room-to').hidden = !canCoordinate;
   const recipient = $('room-recipient');
   const previousRecipient = roomChanged ? '' : recipient.value;
-  const coordinationOption = canCoordinate ? '<option value="' + coordinationRecipient + '">协作分工 · ' +
-    html(botName(memberIds[0])) + '协调</option>' : '';
-  update('room-recipient','<option value="">全体成员</option>' + coordinationOption + memberIds.map(id =>
+  const coordinationOption = canCoordinate ? '<option value="' + coordinationRecipient + `">${t('协作分工 ·')} ` +
+    html(botName(memberIds[0])) + `${t('协调')}</option>` : '';
+  update('room-recipient',`<option value="">${t('全体成员')}</option>` + coordinationOption + memberIds.map(id =>
     '<option value="' + html(id) + '">' + html(botName(id)) + '</option>').join(''));
   const keepRecipient = memberIds.includes(previousRecipient) || (canCoordinate && previousRecipient === coordinationRecipient);
   const nextRecipient = keepRecipient ? previousRecipient : '';
@@ -303,30 +320,36 @@ function drawRoom(id) {
   updateRoomCommands(room);
   const replies = state.data.runs.filter(run => run.roomId === id).toReversed();
   const safeImageSrc = src => typeof src === 'string' && /^\/api\/images\/[a-f0-9]{64}\.(jpeg|png|webp|gif)$/.test(src) ? src : '';
-  update('room-history',(room?.messages || []).map(message => {
+  const roomScroll = $('room-scroll');
+  const atLatest = isRoomNearLatest(roomScroll);
+  const historyChanged = update('room-history',(room?.messages || []).map(message => {
     const media = (message.images || []).map(item => safeImageSrc(item?.src)).filter(Boolean);
     const mediaMarkup = media.length ? '<div class="room-bubble-media">' + media.map(src =>
-      '<a href=".' + html(src) + '" target="_blank" rel="noopener"><img src=".' + html(src) + '?thumbnail=1" alt="已发送的图片" loading="lazy"></a>'
+      '<a href=".' + html(src) + '" target="_blank" rel="noopener"><img src=".' + html(src) + `?thumbnail=1" alt="${t('已发送的图片')}" loading="lazy"></a>`
     ).join('') + '</div>' : '';
     const textMarkup = message.text ? '<pre class="result">' + html(message.text) + '</pre>' : '';
-    const coordinator = message.coordinatorId ? ' · ' + html(botName(message.coordinatorId)) + '协调' : '';
-    return '<article class="sheet pg-bubble-user"><strong class="pg-speaker">你</strong><small> · ' +
+    const coordinator = message.coordinatorId ? ' · ' + html(botName(message.coordinatorId)) + t('协调') : '';
+    return `<article class="sheet pg-bubble-user"><strong class="pg-speaker">${t('你')}</strong><small> · ` +
       html(dateTime(message.createdAt)) + coordinator + '</small>' + mediaMarkup + textMarkup + '</article>' +
       replies.filter(run => run.messageId === message.id).map(run => {
-        const stage = roomStageLabels[run.roomStage] || (run.review ? '群内汇总' : '');
-        const assignmentLabel = run.roomStage === 'work' ? '分配任务' : run.roomStage === 'question' ? '追问内容' : '';
+        const stage = roomStageLabels[run.roomStage] || (run.review ? t('群内汇总') : '');
+        const assignmentLabel = run.roomStage === 'work' ? t('分配任务') : run.roomStage === 'question' ? t('追问内容') : '';
         const assignment = assignmentLabel && run.prompt
           ? '<small>' + assignmentLabel + '</small><pre class="result">' + html(run.prompt) + '</pre>' : '';
         const workers = (run.swarmWorkers || []).map(worker =>
           '<li>' + html(worker.name) + ' <small>' + html(swarmWorkerLabels[worker.status]) + '</small></li>').join('');
-        const workerList = workers ? '<ul aria-label="Swarm 协作成员">' + workers + '</ul>' : '';
-        const reply = run.result || run.error || run.progress;
-        return '<article class="sheet pg-bubble-bot"><strong class="pg-speaker">' + html(run.speaker) +
+        const workerList = workers ? `<ul aria-label="${t('Swarm 协作成员')}">` + workers + '</ul>' : '';
+        const reply = run.result || t(run.error) || run.progress;
+        const speaker = byId('bots',run.botId);
+        return '<article class="sheet pg-bubble-bot"><div class="room-speaker">' +
+          (speaker ? '<span aria-hidden="true">' + botAvatar(speaker,true) + '</span>' : '') +
+          '<strong class="pg-speaker">' + html(run.speaker) +
           (stage ? ' · ' + html(stage) : '') + '</strong> <a href="#runs/' + encodeURIComponent(run.id) + '">' +
-          html(run.waitingForPermission ? '等待授权' : statuses[run.status]) + '</a>' + assignment + workerList +
+          html(run.waitingForPermission ? t('等待授权') : statuses[run.status]) + '</a></div>' + assignment + workerList +
           (reply ? '<pre class="result">' + html(reply) + '</pre>' : '') + '</article>';
       }).join('');
   }).join(''));
+  if (roomChanged || (atLatest && historyChanged)) roomScroll.scrollTop = roomScroll.scrollHeight;
 }
 const pendingMessages = new Map();
 $('room-recipient').addEventListener('change', () => updateRoomCommands(state.data.rooms?.find(room => room.id === composingRoom)));
@@ -368,7 +391,7 @@ $('room-compose').onsubmit = async event => {
   if ((!text && !images.length) || !id) return;
   const recipient = $('room-recipient').value;
   const coordination = recipient === coordinationRecipient;
-  if (coordination && /^\/swarm(?:\s|$)/.test(text)) return toast('请在收件人中选择一位 Antigravity 伙伴执行 /swarm。');
+  if (coordination && /^\/swarm(?:\s|$)/.test(text)) return toast(t('请在收件人中选择一位 Antigravity 伙伴执行 /swarm。'));
   const signature = JSON.stringify([text, recipient]);
   const previous = pendingMessages.get(id);
   const retry = previous?.signature === signature && previous.payload.images.length === images.length &&
@@ -396,30 +419,30 @@ function botProfile(bot, planId) {
   const {tasks,bindings} = state.data;
   const sessionRows = bindings.filter(b => b.botId === bot.id && !b.roomId).map(b =>
     '<div class="binding-row"><div class="binding-project"><strong>' + html(projectLabel(b)) + '</strong><span class="sub">' +
-    html(b.cwd || '默认工作目录') + '</span></div><div class="actions">' +
-    action('打开会话','resume-binding',b.id,'compact') + '</div></div>').join('');
+    html(b.cwd || t('默认工作目录')) + '</span></div><div class="actions">' +
+    action(t('打开会话'),'resume-binding',b.id,'compact') + '</div></div>').join('');
   const jobs = tasks.filter(t => t.botId === bot.id).reverse().map(task =>
     '<details class="sheet" ' + (task.id === planId ? 'open' : '') + '><summary>' + html(task.title) + ' · ' +
-    html(scheduleLabel(task)) + (task.schedule.kind !== 'now' && !task.enabled ? ' · 未启用' : '') + '</summary>' +
+    html(scheduleLabel(task)) + (task.schedule.kind !== 'now' && !task.enabled ? ` ${t('· 未启用')}` : '') + '</summary>' +
     forms.taskDetail(task).markup + '</details>').join('');
   const runs = sortedRuns().filter(r => r.botId === bot.id).slice(0,5).map(r => runRow(r,false)).join('');
-  return '<div class="detail-stack"><div class="actions">' + action('进入对话','bot-chat',bot.id,'primary') +
-    action('新话题','room-new',bot.id) +
-    action('编辑伙伴','bot-edit',bot.id) + action('记忆与成长','bot-memory',bot.id) +
-    (isDesktop && engineOf(bot) === 'antigravity' ? action('在 Antigravity 桌面新建会话','agy-sidecar',bot.id) : '') + '</div>' +
-    roomList(bot.id) + '<section><div class="section-head"><h3>项目会话</h3>' + action('＋ 绑定项目','bind',bot.id,'compact') +
-    '</div><div class="sheet">' + (sessionRows || empty('绑定项目后，可以安排工作，也可以和这位伙伴继续对话。')) + '</div></section>' +
-    '<section><h3>最近运行</h3><div class="sheet">' + (runs || empty('这位伙伴还没有运行记录。')) + '</div></section>' +
-    (jobs ? '<section><h3>已有计划</h3>' + jobs + '</section>' : '') +
-    '<section><h3>工作说明</h3><pre class="result">' + html(bot.instructions || '尚未填写。') + '</pre></section>' +
+  return '<div class="detail-stack"><div class="actions profile-actions">' + action(t('进入对话'),'bot-chat',bot.id,'primary') +
+    action(t('新话题'),'room-new',bot.id) +
+    action(t('编辑伙伴'),'bot-edit',bot.id) + action(t('记忆与成长'),'bot-memory',bot.id) +
+    (isDesktop && engineOf(bot) === 'antigravity' ? action(t('在 Antigravity 桌面新建会话'),'agy-sidecar',bot.id) : '') + '</div>' +
+    `<section><h3>${t('工作说明')}</h3><pre class="result">` + html(bot.instructions || t('尚未填写。')) + '</pre></section>' +
+    roomList(bot.id) + `<section><div class="section-head"><h3>${t('项目会话')}</h3>` + action(t('＋ 绑定项目'),'bind',bot.id,'compact') +
+    '</div><div class="sheet">' + (sessionRows || empty(t('绑定项目后，可以安排工作，也可以和这位伙伴继续对话。'))) + '</div></section>' +
+    `<section><h3>${t('最近运行')}</h3><div class="sheet">` + (runs || empty(t('这位伙伴还没有运行记录。'))) + '</div></section>' +
+    (jobs ? `<section><h3>${t('已有计划')}</h3>` + jobs + '</section>' : '') +
     (() => {
       if (!bot.skills.length) return '';
       const codexCatalog = engineOf(bot) === 'codex' ? state.engines.codex : null;
       if (codexCatalog && !codexCatalog.catalogLoaded && !codexCatalog.catalogError) void loadCatalog('codex');
       const installed = codexCatalog?.catalogLoaded && !codexCatalog.catalogError
         ? new Set(codexCatalog.catalog.skills.map(skill => skill.name)) : null;
-      return '<section><h3>技能</h3><div class="taglist">' + bot.skills.map(s =>
-        installed && !installed.has(s) ? chip(s + ' · 本机未安装', 'missing') : chip(s)).join('') + '</div></section>';
+      return `<section><h3>${t('技能')}</h3><div class="taglist">` + bot.skills.map(s =>
+        installed && !installed.has(s) ? chip(s + ` ${t('· 本机未安装')}`, 'missing') : chip(s)).join('') + '</div></section>';
     })() + '</div>';
 }
 const rendered = new Map();
@@ -461,7 +484,7 @@ function syncDrawer(teamHome) {
   toggle.hidden = !teamHome;
   toggle.dataset.open = open ? 'true' : 'false';
   toggle.setAttribute?.('aria-expanded', String(open));
-  toggle.setAttribute?.('aria-label', open ? '收起任务抽屉' : '展开任务抽屉');
+  toggle.setAttribute?.('aria-label', open ? t('收起任务抽屉') : t('展开任务抽屉'));
 }
 function syncDeck() {
   const deck = $('content').querySelector('.wb-bot-grid');
@@ -493,7 +516,12 @@ function draw(navigate=false) {
     else stopDesktopStatus();
   }
   document.title = pageNames[page] + ' · Pip';
-  if (page === 'room') { forms.clearDetail(); drawRoom(id); return; }
+  if (page === 'room') {
+    forms.clearDetail();
+    drawRoom(id);
+    if (navigate) $('room-title').focus({preventScroll:true});
+    return;
+  }
   updateRoomCommands();
   if (page === 'settings') {
     forms.clearDetail();
@@ -517,6 +545,8 @@ function draw(navigate=false) {
   const selected = id ? entries.find(entry => encodeURIComponent(entry.id) === id) : page === 'team' ? undefined : visible[0];
   const hasDetail = Boolean(selected);
   const teamHome = page === 'team' && !hasDetail;
+  const title = page === 'team' && hasDetail ? t('伙伴详情') : pageNames[page];
+  document.title = title + ' · Pip';
   drawerOpen = false;
   $('board').dataset.page = page;
   $('board').classList.toggle('team-home', teamHome);
@@ -526,7 +556,7 @@ function draw(navigate=false) {
   if (attentionMarkup) update('team-overview', attentionMarkup);
   $('talent-market').hidden = true;
   $('collection-heading').hidden = !teamHome;
-  if (teamHome) update('collection-heading', '伙伴工位 <span class="page-count">' + visible.length + (visible.length !== bots.length ? ' / ' + bots.length : '') + '</span>');
+  if (teamHome) update('collection-heading', `${t('伙伴工位')} <span class="page-count">` + visible.length + (visible.length !== bots.length ? ' / ' + bots.length : '') + '</span>');
   $('board-layout').classList.toggle('team-layout', false);
   syncDrawer(false);
   $('board-layout').dataset.selected = id && hasDetail ? 'true' : 'false';
@@ -535,23 +565,22 @@ function draw(navigate=false) {
   $('filters').hidden = !entries.length;
   if (changed) {
     $('search').value = filter.query;
-    $('search').placeholder = page === 'team' ? '搜索伙伴或技能' : '搜索名称、伙伴或项目';
+    $('search').placeholder = page === 'team' ? t('搜索伙伴或技能') : t('搜索名称、伙伴或项目');
   }
-  const primary = page === 'team' ? (bots.length >= 2 ? action('群聊','group-new','') : '') + action('＋ 添加伙伴','bot-new','','') :
+  const primary = page === 'team' ? (bots.length >= 2 ? action(t('群聊'),'group-new','') : '') + action(t('＋ 添加伙伴'),'bot-new','','') :
     '';
-  const refreshBtn = action('刷新','refresh-view','','refresh-button');
+  const refreshBtn = action(t('刷新'),'refresh-view','','refresh-button');
   const hour = new Date().getHours();
-  const greeting = hour < 6 || hour >= 18 ? '晚上好' : hour < 12 ? '早上好' : '下午好';
-  const title = teamHome ? greeting + '，我的伙伴们！' : pageNames[page];
+  const headingTitle = teamHome ? t(hour < 6 || hour >= 18 ? '晚上好，我的伙伴们！' : hour < 12 ? '早上好，我的伙伴们！' : '下午好，我的伙伴们！') : title;
   $('team-actions').hidden = !teamHome;
-  if (teamHome) update('team-actions', '<button type="button" data-action="progress-jump">' + icon('calendar') + '工作进度</button>' + primary);
+  if (teamHome) update('team-actions', '<button type="button" data-action="progress-jump">' + icon('calendar') + t('工作进度') + '</button>' + primary);
   const summary = workbenchSummary(state.data);
-  const subtitleParts = [summary.companions ? summary.companions + ' 位伙伴' : '', summary.active ? summary.active + ' 项进行中' : '', summary.waiting ? summary.waiting + ' 项待授权' : '', summary.projects ? summary.projects + ' 个项目' : ''].filter(Boolean);
-  const subtitle = teamHome ? (subtitleParts.length ? subtitleParts.join(' · ') : '查看伙伴动态、最新工作进度与产出交付。') :
-    page === 'team' ? '查看伙伴配置、项目会话和工作记录。' :
-    '查看任务进度、执行结果和交付文件。';
+  const subtitleParts = [summary.companions ? summary.companions + ` ${t('位伙伴')}` : '', summary.active ? summary.active + ` ${t('项进行中')}` : '', summary.waiting ? summary.waiting + ` ${t('项待授权')}` : '', summary.projects ? summary.projects + ` ${t('个项目')}` : ''].filter(Boolean);
+  const subtitle = teamHome ? (subtitleParts.length ? subtitleParts.join(' · ') : t('查看伙伴动态、最新工作进度与产出交付。')) :
+    page === 'team' ? t('查看伙伴配置、项目会话和工作记录。') :
+    t('查看任务进度、执行结果和交付文件。');
   update('page-heading','<div class="page-breadcrumb"><span>Pip</span><span aria-hidden="true">/</span>' + pageNames[page] + '</div>' +
-    '<header class="page-head"><div class="page-title"><div class="pg-head-brand"><img class="pg-head-logo" src="./pip.png" width="44" height="44" alt=""><div>' + (teamHome ? '' : '<p class="pg-eyebrow">PIP WORKSPACE</p>') + '<h1 tabindex="-1">' + title + '</h1></div></div>' + (subtitle ? '<p>' + subtitle + '</p>' : '') + '</div>' +
+    '<header class="page-head"><div class="page-title"><div class="pg-head-brand"><img class="pg-head-logo" src="./pip.png" width="44" height="44" alt=""><div>' + (teamHome ? '' : '<p class="pg-eyebrow">PIP WORKSPACE</p>') + '<h1 tabindex="-1">' + headingTitle + '</h1></div></div>' + (subtitle ? '<p>' + subtitle + '</p>' : '') + '</div>' +
     '<div class="actions">' + refreshBtn + (teamHome ? '' : primary) + '</div></header>');
   update('status-filters',filter.labels.map(([value,label]) =>
     '<button type="button" data-action="filter" data-id="' + value + '" aria-pressed="' + (filter.status === value) + '">' +
@@ -562,13 +591,13 @@ function draw(navigate=false) {
     const activity = botActivity(entry.id, state.data.runs);
     return row(routeId('team',entry.id),entry.name,engineLabel(entry),chip(activity.label,activity.kind),active,botAvatar(entry,true));
   }).join('');
-  const emptyTitle = filter.status === 'attention' && !query ? '暂无需要处理的任务' : '没有匹配的结果';
+  const emptyTitle = filter.status === 'attention' && !query ? t('暂无需要处理的任务') : t('没有匹配的结果');
   const emptyState = query || filter.status !== 'all' ? '<div class="empty-state"><h2>' + emptyTitle + '</h2>' +
-    action('清除筛选','clear-filters','') + '</div>' : page === 'runs' ? '<div class="empty-state">' + icon('terminal') +
-    '<h2>还没有运行记录</h2><p>在对话里给伙伴交代工作后，可以在这里查看进度和结果。</p><a class="button" href="#team">前往工作台</a></div>' : monsters.empty();
+    action(t('清除筛选'),'clear-filters','') + '</div>' : page === 'runs' ? '<div class="empty-state">' + icon('terminal') +
+    `<h2>${t('还没有运行记录')}</h2><p>${t('在对话里给伙伴交代工作后，可以在这里查看进度和结果。')}</p><a class="button" href="#team">${t('前往工作台')}</a></div>` : monsters.empty();
   const homeMarkup = teamHome
     ? '<div class="wb-home-grid">' +
-        '<section class="wb-home-bots" aria-label="伙伴工位">' +
+        `<section class="wb-home-bots" aria-label="${t('伙伴工位')}">` +
           monsters.scene(visible, emptyState) +
         '</section>' +
         '<section class="wb-home-progress">' + monsters.progressPanel(progressFilter) + '</section>' +
@@ -593,7 +622,7 @@ function draw(navigate=false) {
       markup:botProfile(selected,planId)} :
       forms.runDetail(selected);
     const heading = '<h2 id="inspector-title" tabindex="-1">' + html(detail.title) + '</h2>' +
-      (detail.summary ? '<p class="sub">' + html(detail.summary) + '</p>' : '');
+      (page === 'runs' ? chip(detail.summary,detail.kind) : (detail.summary ? '<p class="sub">' + html(detail.summary) + '</p>' : ''));
     update('inspector-heading','<a class="inspector-back" href="#' + page + '">← ' + pageNames[page] + '</a>' +
       (page === 'team' ? '<div class="bot-heading">' + botAvatar(selected) + '<div>' + heading + '</div></div>' : heading));
     update('inspector-body',detail.markup);
@@ -627,12 +656,15 @@ async function refresh(force=false) {
   refreshRequest?.abort();
   const request = new AbortController();
   refreshRequest = request;
-  const timeout = setTimeout(() => request.abort(new Error('工作台刷新超时。')), 15_000);
+  const timeout = setTimeout(() => request.abort(new Error(t('工作台刷新超时。'))), 15_000);
   try {
     const data = await api(wb, 'GET', undefined, request.signal);
     if (refreshRequest !== request) return;
     const first = !state.paired;
-    if (first) landingPage = 'team';
+    if (first) {
+      landingPage = 'team';
+      computers?.connected();
+    }
     state.online = state.paired = true;
     $('shell').hidden = false;
     $('gate').hidden = true;
@@ -661,7 +693,7 @@ async function refresh(force=false) {
     if (!state.paired) gate(false,error.message);
     else {
       $('offline').hidden = false;
-      $('offline').querySelector('span').textContent = '连接中断，当前显示上次同步的数据。正在重试。' + error.message;
+      $('offline').querySelector('span').textContent = t('连接中断，当前显示上次同步的数据。正在重试。') + error.message;
       $('workspace-device').parentElement?.setAttribute('data-offline','');
     }
   } finally {
@@ -673,19 +705,22 @@ async function presence() {
   if (!state.paired || document.hidden) return;
   try {
     const r = await api('api/presence','POST',{ viewId, sequence:++seq, online:true });
-    if (r.computerName) $('workspace-device').textContent = r.computerName;
+    if (state.paired && r.computerName) {
+      $('workspace-device').textContent = r.computerName;
+      computers?.rename(r.computerName);
+    }
   } catch { /* Workbench polling handles disconnects. */ }
 }
 let desktopStatus;
 let desktopTimer;
 let desktopVisible = false;
 const desktopLabels = {
-  connected: '已启动并连接 Pip',
-  standalone: 'Codex 桌面独立运行',
-  running: '已启动，未连接 Pip',
-  stopped: '未启动',
-  unavailable: '未找到 Codex 桌面应用',
-  unknown: '暂时无法确认 Codex 状态',
+  connected: t('已启动并连接 Pip'),
+  standalone: t('Codex 桌面独立运行'),
+  running: t('已启动，未连接 Pip'),
+  stopped: t('未启动'),
+  unavailable: t('未找到 Codex 桌面应用'),
+  unknown: t('暂时无法确认 Codex 状态'),
 };
 function stopDesktopStatus() {
   clearTimeout(desktopTimer);
@@ -712,14 +747,14 @@ async function checkDesktop(initial = false, action) {
   stopDesktopStatus();
   const controller = new AbortController();
   desktopStatus = controller;
-  const deadline = setTimeout(() => controller.abort(new Error('读取 Codex 状态超时。')),8000);
-  if (initial) desktopView('正在读取 Codex 状态…','busy');
-  if (action) desktopView('正在发送重启指令…','busy');
+  const deadline = setTimeout(() => controller.abort(new Error(t('读取 Codex 状态超时。'))),8000);
+  if (initial) desktopView(t('正在读取 Codex 状态…'),'busy');
+  if (action) desktopView(t('正在发送重启指令…'),'busy');
   try {
     const job = await api('api/desktop' + (action ? '/' + action : ''),action ? 'POST' : 'GET',action ? {} : undefined,controller.signal);
     if (desktopStatus !== controller) return;
     if (job.state === 'running') {
-      desktopView(job.action === 'restart' ? '正在重启 Codex…' : '正在启动 Codex…','busy');
+      desktopView(job.action === 'restart' ? t('正在重启 Codex…') : t('正在启动 Codex…'),'busy');
       pollDesktop(2500);
     } else {
       desktopView(desktopLabels[job.desktop] || desktopLabels.unknown,'ready',job.state === 'error' ? job.message : '',job.state === 'error');
@@ -727,9 +762,9 @@ async function checkDesktop(initial = false, action) {
     }
   } catch (error) {
     if (desktopStatus !== controller) return;
-    if (error.status === 404) desktopView('请更新运行 Pip 的电脑。','busy');
+    if (error.status === 404) desktopView(t('请更新运行 Pip 的电脑。'),'busy');
     else if (!error.status || error.status >= 500) {
-      desktopView('暂时无法读取状态，正在重新连接…','busy');
+      desktopView(t('暂时无法读取状态，正在重新连接…'),'busy');
       pollDesktop(2500);
     } else desktopView(error.message,'busy');
   } finally { clearTimeout(deadline); }
@@ -749,7 +784,7 @@ const showSettings = createSettings({ $, api, html, dateTime, refreshName: prese
 workspaceNav(locationView().page);
 $('desktop-restart').onclick = () => {
   stopDesktopStatus();
-  desktopView(null,'confirm','重启会关闭当前 Codex 桌面，可能中断它正在执行的工作。');
+  desktopView(null,'confirm',t('重启会关闭当前 Codex 桌面，可能中断它正在执行的工作。'));
 };
 $('desktop-cancel').onclick = () => void checkDesktop();
 $('desktop-confirm').onclick = () => void checkDesktop(false,'restart');
@@ -770,7 +805,7 @@ document.addEventListener('click', async event => {
   if (name === 'room-delete') {
     const room = state.data.rooms.find(item => item.id === id);
     if (!room) return;
-    return forms.confirm('删除对话', '删除“' + room.title + '”及其工作台消息和运行记录？伙伴、伙伴记忆及底层会话会保留。', '删除对话', async () => {
+    return forms.confirm(t('删除对话'), t('删除“') + room.title + t('”及其工作台消息和运行记录？伙伴、伙伴记忆及底层会话会保留。'), t('删除对话'), async () => {
       await api(idPath('rooms', id), 'DELETE');
       roomDrafts.delete(id);
       roomAttachments.delete(id);
@@ -824,7 +859,7 @@ document.addEventListener('click', async event => {
     el.disabled = true;
     try {
       await refresh(true);
-      if (state.online) toast('已刷新');
+      if (state.online) toast(t('已刷新'));
     } finally { el.disabled = false; }
     return;
   }
@@ -851,7 +886,7 @@ document.addEventListener('click', async event => {
     }
     el.disabled = true;
     try {
-      const room = await api(wb + '/rooms', 'POST', { title: '与' + botName(id) + '的对话', botIds: [id] });
+      const room = await api(wb + '/rooms', 'POST', { title: t('与{0}的对话', botName(id)), botIds: [id] });
       await refresh();
       location.hash = 'room/' + encodeURIComponent(room.id);
     } catch (e) {
@@ -864,7 +899,7 @@ document.addEventListener('click', async event => {
   if (name === 'room-new' || name === 'group-new') return newRoom(name === 'group-new', id);
   if (name === 'recruit') {
     const preset = avatarPresets.find(item => item.path === id);
-    if (preset) forms.openBot(null, {name:preset.name, instructions:'根据安排完成工作，并汇报进展和结果。'}, preset);
+    if (preset) forms.openBot(null, {name:preset.name, instructions:t('根据安排完成工作，并汇报进展和结果。')}, preset);
     return;
   }
   if (name === 'bot-new') return forms.openBot();

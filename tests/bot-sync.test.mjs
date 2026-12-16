@@ -154,6 +154,27 @@ test('sync key derivation and AES-256-GCM payload encryption validate integrity'
   assert.throws(() => decryptVaultPayload(aadMismatch, derived), /无法解密/);
 });
 
+test('unavailable presets preserve local state and retry without losing explicit removal', async t => {
+  const { origin } = await startTestRelay(t);
+  const a = await makeMachine(t, 'a', origin);
+  const b = await makeMachine(t, 'b', origin);
+  const bot = await a.api('POST', '/bots', { name: 'Writer', avatar: 'avatars/monster-01.png' });
+  const { key } = await a.sync.create();
+  await b.sync.join(key);
+  await a.api('PATCH', '/bots/' + bot.id, { avatar: 'avatars/monster-02.png' });
+  await a.sync.syncNow();
+  const store = t.mock.method(b.imageStore, 'storeAvatar', async () => null);
+  await assert.rejects(b.sync.syncNow(), { status: 409 });
+  assert.equal(b.workbench.snapshot().bots[0].avatarUrl, bot.avatarUrl);
+  store.mock.restore();
+  await b.sync.syncNow();
+  assert.equal(b.workbench.snapshot().bots[0].avatarPreset, 'avatars/monster-02.png');
+  await a.api('PATCH', '/bots/' + bot.id, { avatar: null });
+  await a.sync.syncNow();
+  await b.sync.syncNow();
+  assert.equal(b.workbench.snapshot().bots[0].avatarUrl, null);
+});
+
 test('two machines sync bot identity, skills, avatars, and general memories without leaking local state', async t => {
   const { origin, syncDir } = await startTestRelay(t);
   const a = await makeMachine(t, 'a', origin);
@@ -181,6 +202,9 @@ test('two machines sync bot identity, skills, avatars, and general memories with
     skills: ['newapi-imagegen'],
     avatar: customDataUrl,
   });
+  const missingImage = t.mock.method(a.imageStore, 'read', async () => null);
+  await assert.rejects(a.sync.buildLocalSnapshot(), { status: 409 });
+  missingImage.mock.restore();
 
   // Add general memory (synced) and project memory + episode (must stay local)
   a.memory.capture({
