@@ -31,7 +31,7 @@
   --pg-glass-rim-bot: light-dark(#ffffff75, #cbdeff24);
   --pg-navy-glass: light-dark(#edf6ffdb, #142d50e0);
   --pg-rail-glass: light-dark(#ffffff77, #10203d8c);
-  --pg-dialog-bg: light-dark(#faf9f5f5, #13233df2);
+  --pg-dialog-bg: light-dark(#ffffff, #242426);
   --lens: light-dark(#ffffffcf, #ffffff24);
   --glint: linear-gradient(135deg, #ffffff30, transparent 38%, transparent 69%, #ffffff16);
   --rim: inset 0 1px 1px var(--pg-glass-rim-top), inset 0 -1px 1px var(--pg-glass-rim-bot), inset 1px 0 1px #ffffff42, inset -1px 0 1px #ffffff30;
@@ -97,3 +97,30 @@
 :root[data-font-size="small"] { --font-scale: .92; }
 :root[data-font-size="large"] { --font-scale: 1.1; }
 :root[data-font-size="xlarge"] { --font-scale: 1.2; }
+
+/* Shared by the workbench and standalone conversations, including their dialogs. */
+@layer pip-surfaces {
+  @media (forced-colors: none) {
+    :where(*, *::before, *::after) {
+      border-color: transparent !important;
+      outline: none !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
+    }
+    :is(.room-member-list, .skill-options) input[type="checkbox"]:checked::after {
+      border-color: white !important;
+    }
+    :focus-visible:not(dialog), :is(.bot-engine-opt,.bot-custom-color):has(input:focus-visible) {
+      background-color: light-dark(#ccdff5,#364c67) !important;
+      color: light-dark(#13283f,#fff) !important;
+      text-decoration: underline !important;
+      text-underline-offset: .2em;
+    }
+    .bot-bg-swatch[aria-pressed="true"]::after {
+      content: "✓"; background: #20252c; color: white; border-radius: 50%; padding: 0 .2em;
+    }
+    :is(.cave-character,.market-monster,.wb-bot-card .bot-avatar) img,
+    .cave-bench { filter: none !important; }
+    :root[data-theme="dark"] .cave-bench { filter: brightness(.7) !important; }
+  }
+}

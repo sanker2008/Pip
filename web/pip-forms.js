@@ -318,14 +318,16 @@ export function createForms(ctx) {
     const draft = bot || template;
     const wizard = !bot;
     const initialEngine = engineOf(draft);
-    const selected = new Set(draft.skills || []);
-    let selectedEffort = draft.effort || '';
+    const busyBot = Boolean(bot && state.data.runs.some(r => r.botId === bot.id && live(r)));
+    const codexDraft = bot && initialEngine === 'antigravity' && bot.codexConfig ? bot.codexConfig : draft;
+    const selected = new Set(codexDraft.skills || []);
+    let selectedEffort = codexDraft.effort || '';
     let avatar;
     const effortField = `<label class="field bot-effort-field" for="bot-default-effort" hidden><span>${t('推理等级')}</span>` +
       '<select name="effort" id="bot-default-effort"></select></label>';
     const skillsAndModel = `<p class="sub" data-agy-settings hidden>${t('模型在会话内选择，技能沿用本机 Antigravity 配置。请先在运行 Pip 的电脑上安装并登录 Antigravity CLI。')}</p>` +
       '<div class="form" data-codex-settings>' +
-      field(t('模型'),input('model',draft.model,`list="model-options" maxlength="200" placeholder="${t('使用默认模型')}"`) +
+      field(t('模型'),input('model',codexDraft.model,`list="model-options" maxlength="200" placeholder="${t('使用默认模型')}"`) +
         '<datalist id="model-options"></datalist>') + effortField +
       `<fieldset class="bot-skills"><legend>${t('技能')}</legend>` +
         field(t('搜索技能'),input('skill-filter','','type="search" autocomplete="off"')) +
@@ -370,8 +372,11 @@ export function createForms(ctx) {
         '</section>'
       : field(t('名称'),input('name',draft.name,`required maxlength="100" autofocus placeholder="${t('例如，编剧')}"`)) +
         avatarFields(bot) +
-        field(t('执行引擎'),'<select name="engine" disabled>' +
-          option('codex','Codex') + option('antigravity','Antigravity') + '</select>') +
+        field(t('执行引擎'),'<select name="engine"' + (busyBot ? ' disabled' : '') + '>' +
+          option('codex','Codex') + option('antigravity','Antigravity') + '</select>',
+          busyBot
+            ? t('当前有进行中的任务，停止或完成后可切换执行引擎。')
+            : t('切换引擎后保留伙伴记忆、对话与工作目录；Codex 的模型和技能设置会在切回时恢复。')) +
         field(t('工作说明'),text('instructions',draft.instructions,`rows="4" required maxlength="24000" placeholder="${t('这位伙伴负责什么？交付什么结果？')}"`)) +
         skillsAndModel;
     const footerMarkup = wizard
@@ -649,7 +654,8 @@ export function createForms(ctx) {
   function projectFields() {
     return `<details class="project-editor"><summary>${t('添加项目')}</summary><div class="form">` +
       field(t('新项目名称'),input('projectName','','maxlength="120"')) +
-      field(t('项目目录'),text('projectRoots','','rows="2" maxlength="16000"'), t('每行填写运行 Pip 的电脑上的一个现有绝对路径。')) +
+      field(t('项目目录'),text('projectRoots','','rows="2" maxlength="16000"'), t('每行填写本机或 WSL 目录绝对路径，例如 D:\\project、\\\\wsl.localhost\\Ubuntu-22.04\\home\\... 或 Ubuntu-22.04:/home/...')) +
+      '<div class="actions" data-wsl-presets hidden></div>' +
       `<div><button type="button" data-project-create>${t('创建并选择项目')}</button></div><p class="error" role="alert" data-project-error></p></div></details>` +
       '<div class="field-pair">' + field(t('项目'),'<select name="projectId"></select>') +
       field(t('工作目录'),'<select name="cwd"></select>') + '</div><small data-project-note></small>';
@@ -657,8 +663,27 @@ export function createForms(ctx) {
   function prepareProjects(node) {
     const projectSelect = node.elements.projectId;
     const cwdSelect = node.elements.cwd;
+    const wslPresets = node.querySelector('[data-wsl-presets]');
     let engine;
     let choiceRevision = 0;
+    function renderWslPresets() {
+      const wslWorkspaces = state.engines[engine]?.catalog?.wslWorkspaces || [];
+      wslPresets.hidden = !wslWorkspaces.length;
+      wslPresets.innerHTML = wslWorkspaces.map(({ distro, workspace }) =>
+        '<button type="button" class="compact" data-wsl-workspace="' + html(workspace) + '">' +
+        html(t('填入 WSL 路径（{0}）', distro)) + '</button>'
+      ).join('');
+    }
+    wslPresets.addEventListener('click', event => {
+      const button = event.target.closest('[data-wsl-workspace]');
+      if (!button) return;
+      const prefix = button.dataset.wslWorkspace.replace(/[\\/]+$/, '') + '\\';
+      const fieldEl = node.elements.projectRoots;
+      const current = fieldEl.value.trim();
+      fieldEl.value = current ? current + '\n' + prefix : prefix;
+      fieldEl.focus();
+      fieldEl.setSelectionRange(fieldEl.value.length, fieldEl.value.length);
+    });
     function populateRoots(prefer = '') {
       const context = state.engines[engine];
       const project = context.projects.find(p => p.id === projectSelect.value);
@@ -666,8 +691,14 @@ export function createForms(ctx) {
       if (roots.length) {
         cwdSelect.innerHTML = roots.map(root => option(root,root)).join('');
       } else {
-        cwdSelect.innerHTML = option('', context.catalog.workspace || t('默认工作目录'));
-        if (prefer && (projectSelect.value || prefer !== context.catalog.workspace)) cwdSelect.add(new Option(prefer,prefer));
+        const wslOptions = (context.catalog.wslWorkspaces || []).map(({ distro, workspace }) =>
+          option(workspace, 'WSL (' + distro + ') · ' + workspace)
+        ).join('');
+        cwdSelect.innerHTML = option('', context.catalog.workspace || t('默认工作目录')) + wslOptions;
+        if (prefer && (projectSelect.value || (prefer !== context.catalog.workspace &&
+            !(context.catalog.wslWorkspaces || []).some(w => w.workspace === prefer)))) {
+          cwdSelect.add(new Option(prefer,prefer));
+        }
       }
       if (prefer && [...cwdSelect.options].some(o => o.value === prefer)) cwdSelect.value = prefer;
     }
@@ -679,6 +710,7 @@ export function createForms(ctx) {
         projectSelect.add(new Option(projectLabel({projectId,cwd,engine}),projectId));
       }
       projectSelect.value = projectId || '';
+      renderWslPresets();
       populateRoots(cwd);
       node.querySelector('[data-project-note]').textContent = context.projectsError ? t('暂时无法读取项目列表，可使用默认工作目录。') : '';
     }
@@ -892,15 +924,22 @@ export function createForms(ctx) {
       `<section><h3>${t('运行记录')}</h3><div class="sheet">` + (list || `<p class="empty">${t('这项工作尚未运行。')}</p>`) + '</div></section></div>';
     return {title:task.title,markup};
   }
+  const otherEngineOf = item => engineOf(item) === 'antigravity' ? 'codex' : 'antigravity';
+  const otherEngineLabel = item => otherEngineOf(item) === 'antigravity' ? 'Antigravity' : 'Codex';
   function runDetail(run) {
     const {id} = run;
     const task = byId('tasks',run.taskId);
+    const bot = byId('bots',run.botId);
+    const botBusy = Boolean(bot && state.data.runs.some(r => r.botId === bot.id && live(r)));
+    const canHandover = (run.status === 'failed' || run.status === 'interrupted') && Boolean(bot) && !botBusy &&
+      !state.data.runs.some(r => r.handoverFrom === id);
     const info = [[t('执行伙伴'),botName(run.botId)],[t('项目'),projectLabel(run)],[t('创建时间'),dateTime(run.createdAt)]];
     if (run.finishedAt) info.push([t('完成时间'),dateTime(run.finishedAt)]);
     const links = (run.roomId ? '<a class="button primary" href="#room/' + encodeURIComponent(run.roomId) + `">${t('回到对话')}</a>` : '') +
       (run.threadId ? '<a class="button primary" href="' + html(chat(run.threadId,id)) + `">${t('打开原会话')}</a>` : '') +
       (task ? '<a class="button" href="#bot/' + encodeURIComponent(task.botId) + '/' + encodeURIComponent(task.id) + `">${t('查看计划')}</a>` : '') +
-      (live(run) ? action(t('停止执行'),'run-stop',id,'danger') : task ? taskRunControl(task,t('再次运行')) : '');
+      (live(run) ? action(t('停止执行'),'run-stop',id,'danger') : task ? taskRunControl(task,t('再次运行')) : '') +
+      (canHandover ? action(t('换用 {0} 接管', otherEngineLabel(run.engine ? run : bot)),'run-handover',id) : '');
     const hasFiles = Boolean(run.result && !live(run));
     const markup = '<div class="detail-stack"><div class="actions">' + links + '</div>' +
       (run.waitingForPermission ? `<p class="sub" role="status">${t('Antigravity 正在等待授权。请在电脑上的 Pip 打开原会话处理。')}</p>` : '') +
@@ -919,9 +958,10 @@ export function createForms(ctx) {
     }
     if (id) filePanel(id);
   }
-  function confirm(title, description, label, fn) {
+  function confirm(title, description, label, fn, { danger = true } = {}) {
     open(title,'<form class="form"><p>' + html(description) + '</p><p class="error" role="alert"></p><div class="foot">' +
-      `<button type="button" data-action="close" autofocus>${t('取消')}</button><button type="submit" class="danger">` + html(label) + '</button></div></form>');
+      `<button type="button" data-action="close" autofocus>${t('取消')}</button><button type="submit" class="` +
+      (danger ? 'danger' : 'primary') + '">' + html(label) + '</button></div></form>');
     const node = body.querySelector('form');
     node.onsubmit = async event => {
       event.preventDefault();
@@ -953,6 +993,44 @@ export function createForms(ctx) {
         const {threadId} = await api(wb + '/bindings','POST',{botId:binding.botId,projectId:binding.projectId,cwd:binding.cwd});
         location.href = chat(threadId);
       } catch (e) { toast(errorMessage(e)); button.disabled = false; }
+      return;
+    }
+    if (name === 'bot-switch-engine') {
+      const bot = byId('bots',id);
+      if (!bot) return;
+      const nextEngine = otherEngineOf(bot);
+      const nextName = nextEngine === 'antigravity' ? 'Antigravity' : 'Codex';
+      return confirm(
+        t('切换执行引擎'),
+        t('将“{0}”切换至 {1} 接管后续对话与排期任务？已有记忆、工作说明和项目目录会保留。', bot.name, nextName),
+        t('切换至 {0}', nextName),
+        async () => {
+          await api(idPath('bots',id),'PATCH',{engine:nextEngine});
+          void loadCatalog(nextEngine);
+          toast(t('已切换至 {0}', nextName));
+        },
+        { danger: false },
+      );
+    }
+    if (name === 'run-handover') {
+      const run = byId('runs',id);
+      if (!run || saving) return;
+      const bot = byId('bots',run.botId);
+      if (!bot) return;
+      const nextEngine = otherEngineOf(run.engine ? run : bot);
+      const nextName = nextEngine === 'antigravity' ? 'Antigravity' : 'Codex';
+      saving = true;
+      button.disabled = true;
+      const origin = location.hash;
+      try {
+        const nextRun = await api(idPath('runs',id) + '/handover','POST',{engine:nextEngine});
+        void loadCatalog(nextEngine);
+        await refresh();
+        if (origin.startsWith('#runs/') && nextRun?.id) location.hash = 'runs/' + encodeURIComponent(nextRun.id);
+        toast(t('已切换至 {0} 接管执行', nextName));
+      } catch (err) {
+        toast(errorMessage(err));
+      } finally { saving = false; button.disabled = false; }
       return;
     }
     const task = byId('tasks',id);

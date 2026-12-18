@@ -16,7 +16,7 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="154"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Grid Margin="0,14,0,12">
       <StackPanel Spacing="5">
-        <Border HorizontalAlignment="Stretch" Background="#C0FFFFFF" BorderBrush="#DFFFFFFF" CornerRadius="24" Padding="13,10" AutomationProperties.Name="局域网，当前页面">
+        <Border HorizontalAlignment="Stretch" Background="#C0FFFFFF" CornerRadius="24" Padding="13,10" AutomationProperties.Name="局域网，当前页面">
           <StackPanel Orientation="Horizontal" Spacing="11"><BitmapIcon UriSource="ms-appx:///icons/wifi.png" Width="20" Height="20" Foreground="#1258CB"/><TextBlock Text="局域网" FontWeight="SemiBold"/></StackPanel>
         </Border>
         <Button x:Name="Remote" Style="{StaticResource Quiet}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="13,10"><StackPanel Orientation="Horizontal" Spacing="11"><BitmapIcon UriSource="ms-appx:///icons/world.png" Width="20" Height="20"/><TextBlock Text="远程访问"/></StackPanel></Button>
@@ -24,7 +24,7 @@
       </StackPanel>
       <StackPanel VerticalAlignment="Bottom" Margin="13,0" Spacing="4"><TextBlock x:Name="Service" FontWeight="SemiBold"/><TextBlock x:Name="Presence" FontSize="12" Foreground="#475665"/></StackPanel>
     </Grid>
-    <Border Grid.Column="1" Background="#98F5FAFF" BorderBrush="#F3FFFFFF" BorderThickness="1" CornerRadius="26" Padding="24,18">
+    <Border Grid.Column="1" Background="#98F5FAFF" BorderThickness="0" CornerRadius="26" Padding="24,18">
       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="14">
           <Grid ColumnSpacing="16">
@@ -32,7 +32,7 @@
             <TextBlock Text="局域网" FontSize="29" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display"/>
             <TextBlock Grid.Column="1" x:Name="ComputerName" HorizontalTextAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="#324863"/>
           </Grid>
-          <Border Background="#BBFFFFFF" BorderBrush="#CCFFFFFF" BorderThickness="1" CornerRadius="16" Padding="14">
+          <Border Background="#BBFFFFFF" BorderThickness="0" CornerRadius="16" Padding="14">
             <Grid ColumnSpacing="18">
               <Grid.ColumnDefinitions><ColumnDefinition Width="158"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <Grid Height="158"><Image x:Name="Qr" AutomationProperties.Name="手机访问二维码"/><TextBlock x:Name="QrHint" TextAlignment="Center" TextWrapping="Wrap" VerticalAlignment="Center"/></Grid>

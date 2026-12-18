@@ -251,3 +251,30 @@ test('a replacement conversation reads its previous bound conversation within th
   assert.equal(memory.stats('artist').active, 1);
   assert.deepEqual(codex.reads.map(row => row.id), ['art-a', 'old-art-a']);
 });
+
+test('cross-engine handover reads previous Codex thread from Codex runner and shares project memory by cwd', async t => {
+  const { memory, codex, agy, learning, state } = await setup(t);
+  codex.pages.set(JSON.stringify(['art-a', null]), {
+    turns: [learnedTurn('codex-turn', '跨引擎也要沿用蓝色配色。', 'project')],
+    cursor: null,
+  });
+  // Switch artist Bot from Codex to Antigravity on the same /work/a directory with an Antigravity projectId
+  state.bots[0].engine = 'antigravity';
+  state.bots[0].skills = [];
+  state.bots[0].codexConfig = { model: 'gpt-5.4', effort: 'high', skills: ['drawing'] };
+  state.bindings[0] = {
+    botId: 'artist',
+    engine: 'antigravity',
+    threadId: 'agy-art-a',
+    previousThreadIds: ['art-a'],
+    threadEngines: { 'art-a': 'codex' },
+    projectId: 'agy-project-a',
+    cwd: '/work/a',
+  };
+  const prepared = await learning.prepare('agy-art-a', '继续蓝色配色绘制。');
+  assert.equal(codex.reads.some(row => row.id === 'art-a'), true);
+  assert.equal(agy.reads.some(row => row.id === 'agy-art-a'), true);
+  assert.equal(agy.reads.some(row => row.id === 'art-a'), false);
+  assert.match(prepared.instructions, /跨引擎也要沿用蓝色配色/);
+  assert.equal(memory.list('artist').entries[0].source.engine, 'codex');
+});

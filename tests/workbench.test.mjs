@@ -460,7 +460,6 @@ test('Antigravity work resolves its own project, exposes permission waiting and 
   const work = new Workbench({ ...options, antigravity, agyProjects: { get: id => id === project.id ? project : null } });
   const api = (method, path, data) => work.request(method, '/api/workbench' + path, data);
   const bot = await api('POST', '/bots', { name: '编剧', engine: 'antigravity', instructions: '输出中文。' });
-  await assert.rejects(api('PATCH', '/bots/' + bot.id, { engine: 'codex' }), { status: 409 });
   await assert.rejects(api('POST', '/bots', { name: '编剧', engine: 'antigravity', skills: ['codex'] }), { status: 400 });
   await assert.rejects(api('POST', '/bots', { name: '编剧', engine: 'antigravity', effort: 'high' }), { status: 400 });
   await assert.rejects(api('POST', '/bindings', { botId: bot.id, projectId: 'series' }), { status: 404 });
@@ -483,6 +482,7 @@ test('Antigravity work resolves its own project, exposes permission waiting and 
   const waiting = work.snapshot().runs.find(run => run.id === task.runId);
   assert.equal(waiting.waitingForPermission, true);
   assert.equal(waiting.permission, undefined);
+  await assert.rejects(api('PATCH', '/bots/' + bot.id, { engine: 'codex' }), { status: 409 });
   await api('POST', '/runs/' + task.runId + '/stop');
   assert.deepEqual(antigravity.stopped, [call.turn.id]);
   await work.tick();
@@ -898,4 +898,118 @@ test('cancelling while a slow binding is being created never submits a turn', as
   await runningTick;
   assert.equal(threads.sends.length, 0);
   assert.equal(work.snapshot().runs[0].status, 'interrupted');
+});
+
+test('Bots can switch engines bidirectionally, preserve Codex config, carry over bindings/tasks/rooms, and take over failed runs', async t => {
+  const { api, bot, work, threads, options } = await setup(t);
+  const antigravity = new Threads();
+  const agyProject = { id: 'agy-project', name: '新剧', root: '/scripts', roots: ['/scripts'] };
+  const workWithAgy = new Workbench({
+    ...options,
+    antigravity,
+    agyProjects: { get: id => id === agyProject.id ? agyProject : null, list: () => [agyProject] },
+  });
+  const callApi = (method, path, data) => workWithAgy.request(method, '/api/workbench' + path, data);
+
+  const writer = await callApi('POST', '/bots', {
+    name: '全能编剧',
+    engine: 'codex',
+    model: 'studio-model',
+    effort: 'high',
+    skills: ['storyboard'],
+    instructions: '保持人物连贯。',
+  });
+
+  // Bind Codex project and create a 1-on-1 room with completed history + a failed quota run
+  const codexBinding = await callApi('POST', '/bindings', { botId: writer.id, projectId: 'series', cwd: '/scripts' });
+  const scheduled = await callApi('POST', '/tasks', {
+    botId: writer.id, projectId: 'series', cwd: '/scripts',
+    title: '每日大纲', prompt: '输出当日大纲', schedule: { kind: 'daily', time: '09:00' },
+  });
+  const room = await callApi('POST', '/rooms', { title: '单聊接管', botIds: [writer.id] });
+  await callApi('POST', '/rooms/' + room.id + '/messages', { clientId: 'm1', text: '先定下主角性格' });
+  await workWithAgy.tick();
+  Object.assign(threads.sends.at(-1).turn, {
+    status: 'completed', messages: [{ role: 'assistant', phase: 'final_answer', text: '主角性格沉稳果断。' }],
+  });
+  await workWithAgy.tick();
+
+  // Turn 2 fails on Codex (e.g. quota exhausted)
+  await callApi('POST', '/rooms/' + room.id + '/messages', { clientId: 'm2', text: '/swarm 继续写第一幕冲突' });
+  await workWithAgy.tick();
+  const failedRun = workWithAgy.snapshot().runs.find(r => r.messageId === 'm2');
+  Object.assign(threads.sends.at(-1).turn, { status: 'failed', error: 'Codex quota exceeded' });
+  await workWithAgy.tick();
+  assert.equal(workWithAgy.snapshot().runs.find(r => r.id === failedRun.id).status, 'failed');
+
+  // Cannot handover while a run is queued/running; once failed, handover to Antigravity works
+  const takeover = await callApi('POST', '/runs/' + failedRun.id + '/handover', { engine: 'antigravity' });
+  assert.equal(takeover.engine, 'antigravity');
+  assert.equal(takeover.handoverFrom, failedRun.id);
+  assert.equal(takeover.status, 'queued');
+
+  const afterToAgy = workWithAgy.snapshot();
+  const agyBot = afterToAgy.bots.find(b => b.id === writer.id);
+  assert.equal(agyBot.engine, 'antigravity');
+  assert.equal(agyBot.model, '');
+  assert.equal(agyBot.effort, '');
+  assert.deepEqual(agyBot.skills, []);
+  assert.deepEqual(agyBot.codexConfig, { model: 'studio-model', effort: 'high', skills: ['storyboard'] });
+
+  const migratedTask = afterToAgy.tasks.find(t => t.id === scheduled.id);
+  assert.equal(migratedTask.engine, 'antigravity');
+  assert.equal(migratedTask.projectId, null);
+  assert.equal(migratedTask.cwd, '/scripts');
+
+  await workWithAgy.tick();
+  assert.equal(antigravity.sends.length, 1);
+  assert.match(antigravity.sends[0].prompt, /先定下主角性格/);
+  assert.match(antigravity.sends[0].prompt, /主角性格沉稳果断/);
+  assert.match(antigravity.sends[0].prompt, /继续写第一幕冲突/);
+  Object.assign(antigravity.sends[0].turn, {
+    status: 'completed', messages: [{ role: 'assistant', phase: 'final_answer', text: 'Antigravity 已接管完成第一幕。' }],
+  });
+  await workWithAgy.tick();
+
+  // Subsequent turn on the same Antigravity thread does NOT duplicate prior handover transcript
+  await callApi('POST', '/rooms/' + room.id + '/messages', { clientId: 'm3', text: '微调结尾台词' });
+  await workWithAgy.tick();
+  assert.equal(antigravity.sends[1].prompt, '微调结尾台词');
+  Object.assign(antigravity.sends[1].turn, {
+    status: 'completed', messages: [{ role: 'assistant', phase: 'final_answer', text: '台词已微调。' }],
+  });
+  await workWithAgy.tick();
+
+  // Re-opening project binding matches Antigravity project by cwd and keeps old Codex thread linked
+  const agyBinding = await callApi('POST', '/bindings', { botId: writer.id, projectId: null, cwd: '/scripts' });
+  assert.notEqual(agyBinding.threadId, codexBinding.threadId);
+  assert.equal(workWithAgy.botForThread(codexBinding.threadId).id, writer.id);
+  assert.equal(workWithAgy.botForThread(agyBinding.threadId).id, writer.id);
+
+  // Switch back to Codex: restores stashed model/effort/skills and original Codex projectId
+  const backToCodex = await callApi('PATCH', '/bots/' + writer.id, { engine: 'codex' });
+  assert.equal(backToCodex.engine, 'codex');
+  assert.equal(backToCodex.model, 'studio-model');
+  assert.equal(backToCodex.effort, 'high');
+  assert.deepEqual(backToCodex.skills, ['storyboard']);
+  assert.equal(Object.hasOwn(backToCodex, 'codexConfig'), false);
+  const restoredTask = workWithAgy.snapshot().tasks.find(t => t.id === scheduled.id);
+  assert.equal(restoredTask.engine, 'codex');
+  assert.equal(restoredTask.projectId, 'series');
+
+  // Switch back and hand over a failed Antigravity /swarm room run to Codex (strips /swarm prefix)
+  await callApi('PATCH', '/bots/' + writer.id, { engine: 'antigravity' });
+  await callApi('POST', '/rooms/' + room.id + '/messages', { clientId: 'm4', text: '/swarm 检查全集节奏' });
+  await workWithAgy.tick();
+  const swarmRun = workWithAgy.snapshot().runs.find(r => r.messageId === 'm4');
+  Object.assign(antigravity.sends.at(-1).turn, { status: 'failed', error: 'Antigravity quota exceeded' });
+  await workWithAgy.tick();
+  const codexTakeover = await callApi('POST', '/runs/' + swarmRun.id + '/handover');
+  assert.equal(codexTakeover.engine, 'codex');
+  assert.equal(codexTakeover.prompt, '检查全集节奏');
+  assert.equal(codexTakeover.roomStage, undefined);
+  await workWithAgy.tick();
+  assert.match(threads.sends.at(-1).prompt, /Antigravity 已接管完成第一幕/);
+  assert.match(threads.sends.at(-1).prompt, /检查全集节奏/);
+  assert.equal(bot.engine, 'codex');
 });

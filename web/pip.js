@@ -105,8 +105,12 @@ function toast(message) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2600);
 }
 function projectLabel(item) {
-  return state.engines[engineOf(item.engine ? item : byId('bots',item.botId))].projects.find(p => p.id === item.projectId)?.name ??
-    (item.cwd ? item.cwd.split(/[/\\]/).filter(Boolean).at(-1) || item.cwd : t('默认工作目录'));
+  const found = state.engines[engineOf(item.engine ? item : byId('bots',item.botId))].projects.find(p => p.id === item.projectId)?.name;
+  if (found) return found;
+  if (!item.cwd) return t('默认工作目录');
+  const leaf = item.cwd.split(/[/\\]/).filter(Boolean).at(-1) || item.cwd;
+  const wsl = /^[\\/]{2}wsl(?:\.localhost|\$)[\\/]([^\\/]+)/i.exec(item.cwd.trim());
+  return wsl ? 'WSL (' + wsl[1] + ')' + (leaf.toLowerCase() !== wsl[1].toLowerCase() ? ' · ' + leaf : '') : leaf;
 }
 function scheduleLabel(task) {
   if (task.schedule.kind === 'now') return t('按需执行');
@@ -341,11 +345,17 @@ function drawRoom(id) {
         const workerList = workers ? `<ul aria-label="${t('Swarm 协作成员')}">` + workers + '</ul>' : '';
         const reply = run.result || t(run.error) || run.progress;
         const speaker = byId('bots',run.botId);
+        const canHandover = (run.status === 'failed' || run.status === 'interrupted') && Boolean(speaker) &&
+          !state.data.runs.some(r => r.botId === run.botId && liveRun(r)) &&
+          !replies.some(r => r.handoverFrom === run.id);
+        const handoverEngine = engineOf(run.engine ? run : speaker) === 'antigravity' ? 'Codex' : 'Antigravity';
         return '<article class="sheet pg-bubble-bot"><div class="room-speaker">' +
           (speaker ? '<span aria-hidden="true">' + botAvatar(speaker,true) + '</span>' : '') +
           '<strong class="pg-speaker">' + html(run.speaker) +
           (stage ? ' · ' + html(stage) : '') + '</strong> <a href="#runs/' + encodeURIComponent(run.id) + '">' +
-          html(run.waitingForPermission ? t('等待授权') : statuses[run.status]) + '</a></div>' + assignment + workerList +
+          html(run.waitingForPermission ? t('等待授权') : statuses[run.status]) + '</a>' +
+          (canHandover ? ' ' + action(t('换用 {0} 接管', handoverEngine), 'run-handover', run.id, 'compact') : '') +
+          '</div>' + assignment + workerList +
           (reply ? '<pre class="result">' + html(reply) + '</pre>' : '') + '</article>';
       }).join('');
   }).join(''));
@@ -426,9 +436,13 @@ function botProfile(bot, planId) {
     html(scheduleLabel(task)) + (task.schedule.kind !== 'now' && !task.enabled ? ` ${t('· 未启用')}` : '') + '</summary>' +
     forms.taskDetail(task).markup + '</details>').join('');
   const runs = sortedRuns().filter(r => r.botId === bot.id).slice(0,5).map(r => runRow(r,false)).join('');
+  const busy = state.data.runs.some(r => r.botId === bot.id && liveRun(r));
+  const nextEngineName = engineOf(bot) === 'antigravity' ? 'Codex' : 'Antigravity';
   return '<div class="detail-stack"><div class="actions profile-actions">' + action(t('进入对话'),'bot-chat',bot.id,'primary') +
     action(t('新话题'),'room-new',bot.id) +
-    action(t('编辑伙伴'),'bot-edit',bot.id) + action(t('记忆与成长'),'bot-memory',bot.id) +
+    action(t('编辑伙伴'),'bot-edit',bot.id) +
+    (!busy ? action(t('切换至 {0}', nextEngineName),'bot-switch-engine',bot.id) : '') +
+    action(t('记忆与成长'),'bot-memory',bot.id) +
     (isDesktop && engineOf(bot) === 'antigravity' ? action(t('在 Antigravity 桌面新建会话'),'agy-sidecar',bot.id) : '') + '</div>' +
     `<section><h3>${t('工作说明')}</h3><pre class="result">` + html(bot.instructions || t('尚未填写。')) + '</pre></section>' +
     roomList(bot.id) + `<section><div class="section-head"><h3>${t('项目会话')}</h3>` + action(t('＋ 绑定项目'),'bind',bot.id,'compact') +

@@ -1188,6 +1188,8 @@
   "撤销": "Undo",
   "剪切": "Cut",
   "复制": "Copy",
+  "复制代码": "Copy code",
+  "附件信息": "Attachment details",
   "粘贴": "Paste",
   "全选": "Select all",
   "后台服务响应无效。": "Invalid background service response.",
@@ -1207,5 +1209,18 @@
   "下午好，我的伙伴们！": "Good afternoon, companions!",
   "晚上好，我的伙伴们！": "Good evening, companions!",
   "工作进度": "Activity",
-  "搜索伙伴或技能": "Search Bots or skills"
+  "搜索伙伴或技能": "Search Bots or skills",
+  "同一项目不能同时包含多个不同 WSL 发行版的目录。": "A project cannot combine directories from multiple WSL distributions.",
+  "每行填写本机或 WSL 目录绝对路径，例如 D:\\project、\\\\wsl.localhost\\Ubuntu-22.04\\home\\... 或 Ubuntu-22.04:/home/...": "Enter one local or WSL absolute path per line, e.g. D:\\project, \\\\wsl.localhost\\Ubuntu-22.04\\home\\..., or Ubuntu-22.04:/home/...",
+  "填入 WSL 路径（{0}）": "Insert WSL path ({0})",
+  "当前有进行中的任务，停止或完成后可切换执行引擎。": "Wait for active tasks to finish or stop them before switching engines.",
+  "切换引擎后保留伙伴记忆、对话与工作目录；Codex 的模型和技能设置会在切回时恢复。": "Switching engines keeps Bot memories, conversations and working directories. Codex model and skill settings restore when switching back.",
+  "换用 {0} 接管": "Take over with {0}",
+  "切换至 {0}": "Switch to {0}",
+  "切换执行引擎": "Switch execution engine",
+  "将“{0}”切换至 {1} 接管后续对话与排期任务？已有记忆、工作说明和项目目录会保留。": "Switch “{0}” to {1} for future conversations and scheduled tasks? Memories, instructions and working directories are kept.",
+  "已切换至 {0}": "Switched to {0}",
+  "已切换至 {0} 接管执行": "Switched to {0} and queued takeover",
+  "请先停止这次执行，再切换引擎接管。": "Stop this run before switching engines to take over.",
+  "该伙伴已不在当前对话中。": "This Bot is no longer in this conversation."
 }

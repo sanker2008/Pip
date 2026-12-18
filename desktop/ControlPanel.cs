@@ -513,12 +513,12 @@ internal sealed partial class ControlPanel : Form
                 return;
             }
             base.OnPaint(e);
-            // Native buttons use the same top highlight without painting over the caption.
-            using (var rim = new Pen(Color.FromArgb(144, Color.White)))
-                e.Graphics.DrawLine(rim, Height / 2, 1, Width - Height / 2, 1);
-            if (!Focused || !base.ShowFocusCues) return;
-            using (var stroke = new Pen(ForeColor) { DashStyle = DashStyle.Dot })
-                e.Graphics.DrawRectangle(stroke, 4, 4, ClientSize.Width - 9, ClientSize.Height - 9);
+            if (Focused && base.ShowFocusCues)
+            {
+                e.Graphics.Clear(Color.FromArgb(204, 223, 245));
+                TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Ink,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
         }
     }
 

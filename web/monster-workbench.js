@@ -109,7 +109,7 @@ function lastActivityAt(run) {
   return run.finishedAt || run.startedAt || run.createdAt;
 }
 
-export function createMonsterWorkbench({ state, html, icon, action, botAvatar, engineLabel, botName, dateTime, statuses }) {
+export function createMonsterWorkbench({ state, html, icon, action, botAvatar, engineLabel, engineOf, botName, dateTime, statuses }) {
   const badge = (label, kind) => '<span class="monster-status ' + html(kind) + '"><i aria-hidden="true"></i>' + html(label) + '</span>';
   const iconMarkup = name => icon ? icon(name) : '';
   const formatDate = value => dateTime ? dateTime(value) : String(value || '');
@@ -232,10 +232,16 @@ export function createMonsterWorkbench({ state, html, icon, action, botAvatar, e
         const kind = waiting ? 'waiting' : 'failed';
         const label = waiting ? t('等待授权') : t('执行失败');
         const detailHref = '#runs/' + encodeURIComponent(run.id);
-        const actions = waiting && run.threadId
+        const bot = state.data.bots.find(item => item.id === run.botId);
+        const canHandover = !waiting && action && bot && !state.data.runs.some(r => r.botId === run.botId && live(r)) &&
+          !state.data.runs.some(r => r.handoverFrom === run.id);
+        const runEngine = engineOf ? engineOf(run.engine ? run : bot) : (run.engine === 'antigravity' ? 'antigravity' : 'codex');
+        const nextName = runEngine === 'antigravity' ? 'Codex' : 'Antigravity';
+        const actions = (waiting && run.threadId
           ? '<a class="button primary compact" href="' + html(chatHref(run.threadId, run.id)) + `">${t('立即审批')}</a>`
           : '<a class="button ' + (waiting ? 'primary ' : '') + 'compact" href="' + detailHref + '">' +
-            (waiting ? t('去处理') : t('查看详情')) + '</a>';
+            (waiting ? t('去处理') : t('查看详情')) + '</a>') +
+          (canHandover ? action(t('换用 {0} 接管', nextName), 'run-handover', run.id, 'compact') : '');
         return '<div class="wb-attention-item" data-status="' + kind + '">' +
           '<span class="chip ' + kind + '">' + html(label) + '</span>' +
           '<span class="wb-attention-bot">' + html(botName(run.botId)) + '</span>' +

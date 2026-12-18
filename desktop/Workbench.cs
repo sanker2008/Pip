@@ -35,7 +35,7 @@ internal sealed class Workbench : Form
         ClientSize = new Size(1160, 780);
         MinimumSize = new Size(720, 500);
         StartPosition = FormStartPosition.CenterScreen;
-        var content = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(210, 233, 255) };
+        var content = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(252, 252, 251) };
         web.Dock = DockStyle.Fill;
         status.Dock = DockStyle.Fill;
         status.ForeColor = Color.FromArgb(16, 35, 62);
@@ -45,14 +45,73 @@ internal sealed class Workbench : Form
         content.Controls.Add(web);
         content.Controls.Add(status);
         Controls.Add(content);
+        AddWindowControls(content.BackColor);
+        Shown += (sender, args) => { if (initialize == null) initialize = InitializeBrowser(); };
     }
 
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var parameters = base.CreateParams;
+            parameters.Style &= ~0x00C00000; // WS_CAPTION; keep the native sizing frame.
+            return parameters;
+        }
+    }
+
+    void AddWindowControls(Color background)
+    {
+        var bar = new Panel { Width = 120, Height = 26, Anchor = AnchorStyles.Top | AnchorStyles.Right, BackColor = background };
+        bar.MouseDown += (sender, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            ReleaseCapture();
+            SendMessage(Handle, 0x00A1, (IntPtr)2, IntPtr.Zero); // WM_NCLBUTTONDOWN, HTCAPTION
+        };
+        foreach (var glyph in new[] { "×", "□", "−" })
+        {
+            var button = new Button { Text = glyph, Dock = DockStyle.Right, Width = 40,
+                FlatStyle = FlatStyle.Flat, TabStop = true, BackColor = background,
+                AccessibleName = glyph == "×" ? UiLanguage.Text("关闭") :
+                    glyph == "□" ? UiLanguage.Text("最大化") : UiLanguage.Text("最小化") };
+            button.FlatAppearance.BorderSize = 0;
+            button.Click += (sender, e) =>
+            {
+                if (glyph == "×") Close();
+                else if (glyph == "−") WindowState = FormWindowState.Minimized;
+                else WindowState = WindowState == FormWindowState.Maximized ?
+                    FormWindowState.Normal : FormWindowState.Maximized;
+            };
+            if (glyph == "□") Resize += (sender, e) =>
+            {
+                button.Text = WindowState == FormWindowState.Maximized ? "❐" : "□";
+                button.AccessibleName = UiLanguage.Text(WindowState == FormWindowState.Maximized ? "还原" : "最大化");
+            };
+            bar.Controls.Add(button);
+        }
+        status.Controls.Add(bar);
+        bar.Location = new Point(status.ClientSize.Width - bar.Width, 0);
+        status.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) DragWindow(); };
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool ReleaseCapture();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+    void DragWindow()
+    {
+        ReleaseCapture();
+        SendMessage(Handle, 0x00A1, (IntPtr)2, IntPtr.Zero);
+    }
     private async Task InitializeBrowser()
     {
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pip", "WebView2");
         var env = await CoreWebView2Environment.CreateAsync(null, folder);
         await web.EnsureCoreWebView2Async(env);
         var core = web.CoreWebView2;
+        core.Settings.IsNonClientRegionSupportEnabled = true;
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
         string desktopAgent = core.Settings.UserAgent + " PipDesktop/1.0";
@@ -60,6 +119,16 @@ internal sealed class Workbench : Form
         core.NavigationStarting += (s, e) => {
             if (!SameOrigin(e.Uri)) { e.Cancel = true; if (e.IsUserInitiated) External(e.Uri); return; }
             var path = new Uri(e.Uri).PathAndQuery;
+            if (path.StartsWith("/_pip/window/", StringComparison.Ordinal)) {
+                e.Cancel = true;
+                if (!e.IsUserInitiated || e.IsRedirected || !SameOrigin(core.Source)) return;
+                BeginInvoke(new Action(() => {
+                    if (path == "/_pip/window/close") Close();
+                    if (path == "/_pip/window/minimize") WindowState = FormWindowState.Minimized;
+                    if (path == "/_pip/window/maximize") WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+                }));
+                return;
+            }
             if (path != "/_pip/apply-connection" && path != "/_pip/enable-lan" && path != "/_pip/choose-codex") return;
             e.Cancel = true;
             if (!e.IsUserInitiated || e.IsRedirected || !IsConnectionSettings()) return;
@@ -79,6 +148,8 @@ internal sealed class Workbench : Form
                 status.Visible = false;
                 if (SameOrigin(core.Source)) {
                     try {
+                        using (var reader = new StreamReader(typeof(Workbench).Assembly.GetManifestResourceStream("Pip.WindowControls.js")))
+                            await core.ExecuteScriptAsync(reader.ReadToEnd());
                         var preference = await core.ExecuteScriptAsync("localStorage.getItem('pip.language')");
                         if (!IsDisposed && (preference == "\"en\"" || preference == "\"zh-CN\"")) {
                             UiLanguage.Select(preference == "\"en\"");
@@ -272,8 +343,9 @@ internal sealed class Workbench : Form
         try
         {
             if (initialize == null || initialize.IsFaulted) initialize = InitializeBrowser();
-            await initialize;
-            var value = await session();
+            var sessionTask = session();
+            await Task.WhenAll(initialize, sessionTask);
+            var value = await sessionTask;
             if (IsDisposed || generation != attempt) return;
             if (!Regex.IsMatch(value, @"\A[a-f0-9]{64}\z")) throw new InvalidOperationException(UiLanguage.Text("本机会话无效。"));
             var cookie = web.CoreWebView2.CookieManager.CreateCookie("pip_session", value, new Uri(target).Host, "/");

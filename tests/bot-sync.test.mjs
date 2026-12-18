@@ -534,3 +534,48 @@ test('server.mjs local-settings bot-sync routes require desktop auth and sync ac
   assert.equal((await disabledRes.json()).enabled, false);
   assert.equal((await srvB.req('/api/local-settings/bot-sync/key')).status, 404);
 });
+
+test('bot sync propagates engine switches, codexConfig stash/restore, and migrates local bindings/tasks', async t => {
+  const { origin } = await startTestRelay(t);
+  const a = await makeMachine(t, 'eng-a', origin);
+  const b = await makeMachine(t, 'eng-b', origin);
+
+  const writer = await a.api('POST', '/bots', {
+    name: '跨端引擎伙伴',
+    engine: 'codex',
+    model: 'gpt-5.4',
+    effort: 'high',
+    skills: ['storyboard'],
+    instructions: '支持切换引擎。',
+  });
+  await a.api('POST', '/bindings', { botId: writer.id, cwd: a.dir });
+  await a.api('POST', '/tasks', { botId: writer.id, cwd: a.dir, title: '日报', prompt: '写日报', schedule: { kind: 'daily', time: '09:00' } });
+
+  const { key } = await a.sync.create();
+  await b.sync.join(key);
+
+  // Machine B switches the Bot to Antigravity and pushes
+  await b.api('PATCH', '/bots/' + writer.id, { engine: 'antigravity' });
+  await b.sync.syncNow();
+
+  // Machine A pulls the engine switch; local bindings & tasks migrate cleanly and codexConfig is preserved
+  await a.sync.syncNow();
+  const aSnap = a.workbench.snapshot();
+  const aBot = aSnap.bots.find(item => item.id === writer.id);
+  assert.equal(aBot.engine, 'antigravity');
+  assert.deepEqual(aBot.codexConfig, { model: 'gpt-5.4', effort: 'high', skills: ['storyboard'] });
+  assert.equal(aSnap.bindings[0].engine, 'antigravity');
+  assert.equal(aSnap.bindings[0].threadId, null);
+  assert.equal(aSnap.bindings[0].previousThreadIds.length, 1);
+  assert.equal(aSnap.tasks[0].engine, 'antigravity');
+
+  // Machine A switches back to Codex and restores codexConfig
+  await a.api('PATCH', '/bots/' + writer.id, { engine: 'codex' });
+  await a.sync.syncNow();
+  await b.sync.syncNow();
+  const bBot = b.workbench.snapshot().bots.find(item => item.id === writer.id);
+  assert.equal(bBot.engine, 'codex');
+  assert.equal(bBot.model, 'gpt-5.4');
+  assert.equal(bBot.effort, 'high');
+  assert.deepEqual(bBot.skills, ['storyboard']);
+});

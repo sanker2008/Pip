@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Workbench } from './lib/workbench.mjs';
@@ -25,6 +26,7 @@ import { WebService } from './lib/web-service.mjs';
 import { connectionSettings, manageDevices, preferredLanAddress, readConnectionSettings, relayOrigin, rememberLanAddress,
   saveConnection, setStartup, startupEnabled, testRelay } from './lib/local-settings.mjs';
 import { AgySidecar } from './lib/agy-sidecar.mjs';
+import { listWslDistros, listWslWorkspaces } from './lib/wsl.mjs';
 
 const agySidecar = new AgySidecar();
 
@@ -41,7 +43,12 @@ let listener = selectListener(options.host);
 const port = Number(options.port);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('端口须为 1024 到 65535。');
 const workspace = resolve(options.workspace);
-const readAgyUsage = createAgyUsageReader(workspace);
+const wslDisabledForCodex = options.codex && !options['auto-codex'] && !['codex', 'codex.exe'].includes(options.codex) && !existsSync(options.codex);
+const wslDisabledForAgy = process.env.PIP_AGY_EXECUTABLE && !process.env.PIP_WSL_AGY_EXECUTABLE && !existsSync(process.env.PIP_AGY_EXECUTABLE);
+const wslBase = process.platform === 'win32' ? { listDistros: listWslDistros, listWorkspaces: listWslWorkspaces } : {};
+const codexWslOptions = wslDisabledForCodex ? {} : wslBase;
+const agyWslOptions = wslDisabledForAgy ? {} : wslBase;
+const readAgyUsage = createAgyUsageReader(workspace, agyWslOptions);
 if (!(await stat(workspace)).isDirectory()) throw new Error('工作目录须是一个文件夹。');
 
 const access = new Access(runtimeFile('pairing', port));
@@ -49,10 +56,10 @@ const initialPin = process.env.PIP_INITIAL_PIN;
 delete process.env.PIP_INITIAL_PIN;
 const codex = new Codex(options.codex ?? (process.platform === 'win32' ? 'codex.exe' : 'codex'), workspace, runtimeFile('desktop', port), () => access.refreshPin());
 const imageStore = new ImageStore(join(runtimeDirectory, 'images'));
-const conversations = new Conversations(codex, workspace, imageStore);
-const agyProjects = new AgyProjects(runtimeFile('agy-projects', port));
+const conversations = new Conversations(codex, workspace, imageStore, codexWslOptions);
+const agyProjects = new AgyProjects(runtimeFile('agy-projects', port), agyWslOptions);
 const antigravity = new AgyConversations({ workspace, file: runtimeFile('agy-threads', port),
-  rootsForProject: id => agyProjects.get(id), listProjects: () => agyProjects.list(), imageStore });
+  rootsForProject: id => agyProjects.get(id), listProjects: () => agyProjects.list(), imageStore, ...agyWslOptions });
 const engines = new Engines({ conversations, antigravity, agyProjects });
 let activeRelay = await readConnectionSettings().then(relayOrigin).catch(() => {
   console.error('无法读取中继设置');
@@ -331,6 +338,7 @@ function stop() {
   if (!server.listening) return;
   web.close();
   codex.close();
+  conversations.close();
   try { antigravity.close(); }
   finally { server.close(); }
 }

@@ -39,7 +39,7 @@ $iconResources = foreach ($name in 'wifi', 'world', 'settings') {
 }
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/out:$output" `
     "/win32manifest:$(Join-Path $PSScriptRoot 'app.manifest')" `
-    "/win32icon:$icon" "/resource:$mark,Pip.Mark.png" "/resource:$github,GitHub.Mark.png" @iconResources `
+    "/win32icon:$icon" "/resource:$(Join-Path $PSScriptRoot 'window-controls.js'),Pip.WindowControls.js" "/resource:$mark,Pip.Mark.png" "/resource:$github,GitHub.Mark.png" @iconResources `
     "/resource:$(Join-Path $PSScriptRoot 'icons/LICENSE.txt'),Pip.Icons.LICENSE.txt" `
     "/reference:$(Join-Path $OutputDirectory 'Microsoft.Web.WebView2.Core.dll')" `
     "/reference:$(Join-Path $OutputDirectory 'Microsoft.Web.WebView2.WinForms.dll')" `

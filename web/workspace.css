@@ -212,7 +212,7 @@ body :is(.workspace-rail, .gate-card, .pair-card, .composer, .sidebar, .toast),
   background-image: var(--glint);
 }
 body :is(.gate-card, .pair-card) { background-color: var(--pg-glass-card); padding: clamp(22px, 5vw, 36px); }
-body dialog { background-color: var(--pg-dialog-bg); background-image: var(--glint); box-shadow: var(--rim), 0 24px 80px #0518324d; }
+body dialog { background: light-dark(#fff, #242426); border: 0; box-shadow: none; }
 body dialog::backdrop { background: light-dark(#0c1e3a38, #040b1866); }
 body :is(.workspace-rail, .sidebar) { border: none; }
 @media (min-width: 761px) {
@@ -256,7 +256,7 @@ body .composer:focus-within { outline: 2px solid var(--focus); outline-offset: 2
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   body::before, body::after { display: none; }
-  :root { --pg-glass-card: light-dark(#fff,#192b44); --pg-dialog-bg: var(--pg-glass-card); --pg-navy-glass: var(--pg-glass-card); --frost: none; }
+  :root { --pg-glass-card: light-dark(#fff,#192b44); --pg-dialog-bg: light-dark(#fff, #242426); --pg-navy-glass: var(--pg-glass-card); --frost: none; }
 }
 .glass-optics { position: fixed; width: 0; height: 0; pointer-events: none; }
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
