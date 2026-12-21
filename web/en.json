@@ -1222,5 +1222,8 @@
   "已切换至 {0}": "Switched to {0}",
   "已切换至 {0} 接管执行": "Switched to {0} and queued takeover",
   "请先停止这次执行，再切换引擎接管。": "Stop this run before switching engines to take over.",
-  "该伙伴已不在当前对话中。": "This Bot is no longer in this conversation."
+  "该伙伴已不在当前对话中。": "This Bot is no longer in this conversation.",
+  "可用额度": "Available quota",
+  "手机与电脑连接同一网络后，扫码并输入配对码（仅限本人设备，配对后自动更换配对码）。": "Connect your phone and computer to the same network, scan the code and enter the pairing code (personal devices only; code rotates after each pairing).",
+  "已开启，手机扫码后输入配对码（仅限账号本人设备配对）。": "Enabled. Scan with your phone and enter the pairing code (personal devices of the account holder only)."
 }

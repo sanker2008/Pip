@@ -197,7 +197,7 @@ sudo bash scripts/install-relay.sh
 
 ## 公开部署前
 
-中继会终止 TLS 并转发会话内容，应使用自己信任的服务器。手机查看会话仍受电脑端的配对和撤销控制。当前中继支持任意安装的 Pip 客户端发起连接，入口限流只能限制单个来源的请求速率。公网部署时应关注带宽和流量费用。
+中继会终止 TLS 并转发会话内容，应使用自己信任的服务器。手机查看会话仍受电脑端的配对和撤销控制（单台电脑最多配对 5 台本人移动设备，谨守 OpenAI 与 Google Antigravity 个人账号单用户条款，切勿多人共用）。中继默认限制最多同时接入 16 台主机（可通过 `PIP_RELAY_MAX_HOSTS` 调整），并支持在 `relay.env` 中配置 `PIP_RELAY_ALLOWED_HOSTS=<32位主机路径标识1>,<32位主机路径标识2>` 白名单，确保自建中继仅允许你本人的电脑连接。公网部署时应关注带宽和流量费用。
 
 Bot 同步功能同样复用现有 `/link/` 反向代理入口（路径为 `/link/sync/<vaultId>`），无需修改 Nginx 配置。中继仅保存端到端加密后的密文，默认存放在 `/var/lib/pip-relay/sync`（由 `StateDirectory=pip-relay` 提供写权限，也可通过环境变量 `PIP_RELAY_DATA_DIR` 指定其他目录）。
 

@@ -1625,7 +1625,9 @@ function renderUsage() {
     const weeklyExhausted = group.buckets.some(bucket => bucket.window === 'weekly' && bucket.exhausted);
     for (const bucket of group.buckets) {
       const row = element('div', 'quota-row');
-      row.append(element('span', '', bucket.window === 'weekly' ? t('每周剩余') : t('5 小时剩余')),
+      const windowLabel = bucket.window === 'weekly' ? t('每周剩余') :
+        bucket.window === '5h' ? t('5 小时剩余') : t('可用额度');
+      row.append(element('span', '', windowLabel),
         element('strong', bucket.exhausted ? 'exhausted' : '', bucket.percent === null ? t('未知') : bucket.percent + '%'));
       if (bucket.disabled) {
         row.append(element('small', '', weeklyExhausted && bucket.window === '5h' ? t('周额度已用完，当前受每周上限限制') : t('此额度窗口当前不适用')));

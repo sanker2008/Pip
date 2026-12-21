@@ -26,7 +26,7 @@ import { WebService } from './lib/web-service.mjs';
 import { connectionSettings, manageDevices, preferredLanAddress, readConnectionSettings, relayOrigin, rememberLanAddress,
   saveConnection, setStartup, startupEnabled, testRelay } from './lib/local-settings.mjs';
 import { AgySidecar } from './lib/agy-sidecar.mjs';
-import { listWslDistros, listWslWorkspaces } from './lib/wsl.mjs';
+import { listWslDistros, listWslWorkspaces, parseWslPath } from './lib/wsl.mjs';
 
 const agySidecar = new AgySidecar();
 
@@ -45,7 +45,50 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('端
 const workspace = resolve(options.workspace);
 const wslDisabledForCodex = options.codex && !options['auto-codex'] && !['codex', 'codex.exe'].includes(options.codex) && !existsSync(options.codex);
 const wslDisabledForAgy = process.env.PIP_AGY_EXECUTABLE && !process.env.PIP_WSL_AGY_EXECUTABLE && !existsSync(process.env.PIP_AGY_EXECUTABLE);
-const wslBase = process.platform === 'win32' ? { listDistros: listWslDistros, listWorkspaces: listWslWorkspaces } : {};
+let conversations;
+let agyProjects;
+let antigravity;
+let workbench;
+let presence;
+
+// Avoid waking all WSL distros on every poll unless explicitly enabled or referenced by a project/thread/binding.
+function referencedWslDistros() {
+  const referenced = new Set();
+  const wsParsed = parseWslPath(workspace);
+  if (wsParsed?.distro) referenced.add(wsParsed.distro.toLowerCase());
+  for (const distro of conversations?.activeWslDistros?.() ?? []) referenced.add(distro);
+  for (const distro of antigravity?.activeWslDistros?.() ?? []) referenced.add(distro);
+  for (const distro of workbench?.activeWslDistros?.() ?? []) referenced.add(distro);
+  for (const project of agyProjects?.list?.() ?? []) {
+    for (const root of project.roots ?? []) {
+      const parsed = parseWslPath(root);
+      if (parsed?.distro) referenced.add(parsed.distro.toLowerCase());
+    }
+  }
+  return referenced;
+}
+
+async function activeWslDistros() {
+  if (process.platform !== 'win32') return [];
+  if (process.env.PIP_ENABLE_WSL === '1') return listWslDistros();
+  const settings = await readConnectionSettings().catch(() => ({}));
+  if (settings.wslEnabled === true) return listWslDistros();
+  const referenced = referencedWslDistros();
+  if (!referenced.size) return [];
+  const installed = await listWslDistros();
+  return installed.filter(distro => referenced.has(distro.toLowerCase()));
+}
+
+async function activeWslWorkspaces() {
+  const allowed = new Set((await activeWslDistros()).map(distro => distro.toLowerCase()));
+  if (!allowed.size) return [];
+  const workspaces = await listWslWorkspaces();
+  return workspaces.filter(item => allowed.has(item.distro.toLowerCase()));
+}
+
+const wslBase = process.platform === 'win32'
+  ? { listDistros: activeWslDistros, listWorkspaces: activeWslWorkspaces }
+  : {};
 const codexWslOptions = wslDisabledForCodex ? {} : wslBase;
 const agyWslOptions = wslDisabledForAgy ? {} : wslBase;
 const readAgyUsage = createAgyUsageReader(workspace, agyWslOptions);
@@ -56,9 +99,9 @@ const initialPin = process.env.PIP_INITIAL_PIN;
 delete process.env.PIP_INITIAL_PIN;
 const codex = new Codex(options.codex ?? (process.platform === 'win32' ? 'codex.exe' : 'codex'), workspace, runtimeFile('desktop', port), () => access.refreshPin());
 const imageStore = new ImageStore(join(runtimeDirectory, 'images'));
-const conversations = new Conversations(codex, workspace, imageStore, codexWslOptions);
-const agyProjects = new AgyProjects(runtimeFile('agy-projects', port), agyWslOptions);
-const antigravity = new AgyConversations({ workspace, file: runtimeFile('agy-threads', port),
+conversations = new Conversations(codex, workspace, imageStore, codexWslOptions);
+agyProjects = new AgyProjects(runtimeFile('agy-projects', port), process.platform === 'win32' && !wslDisabledForAgy ? { listDistros: listWslDistros } : {});
+antigravity = new AgyConversations({ workspace, file: runtimeFile('agy-threads', port),
   rootsForProject: id => agyProjects.get(id), listProjects: () => agyProjects.list(), imageStore, ...agyWslOptions });
 const engines = new Engines({ conversations, antigravity, agyProjects });
 let activeRelay = await readConnectionSettings().then(relayOrigin).catch(() => {
@@ -66,16 +109,18 @@ let activeRelay = await readConnectionSettings().then(relayOrigin).catch(() => {
   return '';
 });
 let botSync;
+const maxConcurrentPerEngine = Math.max(1, Math.min(4, Number(process.env.PIP_MAX_ENGINE_CONCURRENCY) || 2));
 const memory = new BotMemory({ file: runtimeFile('bot-memory', port), onChange: () => botSync?.schedulePush() });
-const workbench = new Workbench({ file: runtimeFile('workbench', port), engines, imageStore, workspace, memory,
+workbench = new Workbench({ file: runtimeFile('workbench', port), engines, imageStore, workspace, memory,
   alerts: process.platform === 'win32' ? new RunAlerts(runtimeFile('run-alerts', port)) : undefined,
-  onBotChange: () => botSync?.schedulePush() });
+  onBotChange: () => botSync?.schedulePush(),
+  hasActiveClients: () => (presence?.onlineCount ?? 0) > 0,
+  maxConcurrentPerEngine });
 botSync = new BotSync({ file: runtimeFile('bot-sync', port), workbench, memory, imageStore, getRelayOrigin: () => activeRelay });
 const controlToken = randomBytes(32).toString('hex');
 const gatewayToken = randomBytes(32).toString('hex');
 const web = new WebService(port, gatewayToken);
 let changingConnection = false;
-let presence;
 let stopping = false;
 web.on('status', ({ address, ready, port: webPort }) => {
   if (!ready && presence) {
@@ -311,8 +356,8 @@ await clearAbandonedSocket(socket);
 server.listen(socket, async () => {
   try {
     access.start(initialPin);
-    // The workbench and its saved plans remain accessible when Codex is offline.
-    void codex.connect().catch(() => console.error('Codex 未连接，执行工作时将重试。'));
+    // Do not spawn codex app-server eagerly on boot; publish loopback pairing metadata and connect lazily on demand.
+    void codex.startMetadata().catch(() => {});
     if (stopping) return;
     antigravity.start();
     writeState(runtimeFile('service', port), {

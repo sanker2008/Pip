@@ -20,7 +20,7 @@ npm ci
 npm start -- --workspace "/path/to/your/project"
 ```
 
-打开终端显示的地址，输入本机的 8 位配对码。默认监听 `127.0.0.1:8765`。同一局域网的手机可以在桌面连接设置中点击「开启局域网配对」后扫码配对；终端启动时也可传入 `--host <本机局域网 IPv4>`。
+打开终端显示的地址，输入本机的 8 位一次性配对码（每次成功配对后自动轮换，最多保留 5 个本人设备会话）。默认监听 `127.0.0.1:8765`。同一局域网的手机可以在桌面连接设置中点击「开启局域网配对」后扫码配对；终端启动时也可传入 `--host <本机局域网 IPv4>`。
 
 ## 用 Tailscale 跨网配对
 
@@ -37,7 +37,7 @@ npm start -- --workspace "/path/to/your/project"
 3. 填写交付要求，选择立即、指定时间或每日执行。立即提交后会打开本次运行。每日计划跟随工作电脑的时区。关闭工作台窗口后，后台进程会继续执行。电脑休眠或关机期间错过的每日计划在恢复后补执行一次。
 4. 在「运行记录」查看进度和下载交付，也可以回同一 Bot 会话继续修改。手机已有运行记录时默认打开这一页。让 Bot 在回复中用 Markdown 链接列出生成的文件，Pip 可以把项目目录中的剧本、图片等交付给桌面或手机。文件留在执行机器，移动或删除原文件会影响下载。
 
-「会话」可以切换 Codex 和 Antigravity。Pip 的 Codex 会话支持续聊、实时回复、发送和停止、模型切换、重命名、归档和恢复，以及收发图片。Windows 的工作台打开 Codex 时会使用桌面原生运行时。需要让桌面与 Pip 实时共享 App Server，并在桌面处理共享会话的权限提示时，可使用[桌面说明中的共享入口](docs/desktop.md)。
+「会话」可以切换 Codex 和 Antigravity。Pip 的 Codex 会话通过官方支持的 `codex app-server --listen stdio://` 协议在本地按需连接，支持续聊、实时回复、发送和停止、模型切换、重命名、归档和恢复，以及收发图片。Windows 与 macOS 的桌面控制默认采用原生独立运行时启动官方 Codex 桌面应用。WSL 工作区按已绑定项目按需唤醒（或通过 `PIP_ENABLE_WSL=1` / 连接设置开启全量发现）。
 
 ## Bot 记忆
 
@@ -55,7 +55,7 @@ Bot 会在通过 Pip 完成工作和续聊时提炼有来源的经验、新知�
 
 **交到 Antigravity 桌面。** [安装并启用 Pip Desktop Sidecar](integrations/antigravity-sidecar/README.md)，在 Antigravity 绑定目标项目。Pip 桌面中的「在 Antigravity 桌面新建会话」提交首条消息，后续在 Antigravity 桌面查看和继续。Sidecar 项目绑定和 Pip ACP 项目分别设置。
 
-Pip 以个人工作台方式接入官方运行时。Google 登录、模型权限和配额由 Antigravity 管理。工作台的配对设备限本人使用。按 [Google Antigravity 附加条款](https://antigravity.google/terms)第 6 条，受支持的集成直接运行官方 Antigravity 并通过 [ACP](https://antigravity.google/docs/cli/acp/) 或官方扩展接口交互。个人账户权益限账户本人使用。
+Pip 以开源个人工作台方式接入本机未修改的官方运行时：Google 与 OpenAI 登录、模型权限和配额分别由官方 Antigravity CLI 与 Codex CLI 管理，工作台的已配对设备（限最多 5 台）仅供当前登录账户本人使用，严禁多人共用或转售个人订阅权益。按 [Google Antigravity 附加条款](https://antigravity.google/terms)第 6 条，受支持的集成直接运行官方 Antigravity 并通过 [ACP](https://antigravity.google/docs/cli/acp/) 或官方扩展接口交互；按 OpenAI `codex app-server` 开发者规范，`app-server` 内置认证仅限本地或开源应用由账户本人使用，不得用于商业收费或托管云服务。
 
 ## 远程与持久数据
 

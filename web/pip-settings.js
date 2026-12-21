@@ -108,12 +108,23 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
     if (status.textContent !== text) status.textContent = text;
   }
 
+  let lastLanOnline = 0;
   async function pollLanStatus(signal) {
     try {
       if (!document.hidden) {
         const deadline = AbortSignal.any?.([signal, AbortSignal.timeout(4000)]) ?? signal;
         const { online } = await request('/presence', undefined, deadline);
-        if (!signal.aborted) renderLanStatus(online);
+        if (!signal.aborted) {
+          renderLanStatus(online);
+          if (online > lastLanOnline) {
+            const latest = await request('', undefined, deadline).catch(() => null);
+            if (latest?.pin && !signal.aborted) {
+              $('lan-pin').value = latest.pin;
+              $('tail-pin').value = latest.pin;
+            }
+          }
+          lastLanOnline = online;
+        }
       }
     } catch {
       if (!signal.aborted) renderLanStatus(0, t('暂时无法读取在线状态'));
@@ -137,7 +148,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
       $('tail-url').value = state.url;
       $('tail-pin').value = $('lan-pin').value;
       setQrImage($('tail-qr'), state.image || '');
-      feedback('tail-status', t(state.message) || (state.enabled ? t('已开启，手机扫码后输入配对码。') : t('已关闭')));
+      feedback('tail-status', t(state.message) || (state.enabled ? t('已开启，手机扫码后输入配对码（仅限账号本人设备配对）。') : t('已关闭')));
       if (state.enabled) tailTimer = setTimeout(() => {
         if (!signal.aborted) void loadTail(signal);
       }, 15000);
@@ -164,7 +175,7 @@ export function createSettings({ $, api, html, dateTime, refreshName, refreshWor
       if (signal.aborted) return;
       const lan = new URL(url).hostname !== '127.0.0.1';
       const canEnableLan = network.some(entry => entry.address !== '127.0.0.1');
-      $('lan-help').textContent = lan ? t('手机与电脑连接同一网络后，扫码并输入配对码。') :
+      $('lan-help').textContent = lan ? t('手机与电脑连接同一网络后，扫码并输入配对码（仅限本人设备，配对后自动更换配对码）。') :
         canEnableLan ? t('开启后，同一网络里的手机可以扫码配对。') :
           t('连接 Wi-Fi 或网线后，重新打开此页即可开启局域网配对。');
       $('lan-setup').hidden = lan || !canEnableLan;

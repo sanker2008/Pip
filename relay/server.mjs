@@ -19,6 +19,13 @@ const prefix = '/link/';
 const origin = new URL(process.env.PIP_RELAY_ORIGIN).origin;
 const signingKey = process.env.PIP_RELAY_COOKIE_KEY;
 if (!/^[a-f0-9]{64}$/.test(signingKey || '')) throw Error('Missing relay cookie signing key');
+const maxRelayHosts = Math.max(1, Math.min(512, Number(process.env.PIP_RELAY_MAX_HOSTS) || 16));
+const allowedHostIds = new Set(
+  (process.env.PIP_RELAY_ALLOWED_HOSTS || '')
+    .split(/[\s,]+/)
+    .map(item => item.trim().toLowerCase())
+    .filter(item => /^[a-f0-9]{32}$/.test(item)),
+);
 const sign = (id, grant) =>
   createHmac('sha256', signingKey)
     .update(id + grant)
@@ -291,9 +298,11 @@ const server = createServer({ requestTimeout: 30000 }, async (req, res) => {
 });
 server.on('upgrade', (req, socket, head) => {
   const secret = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-  if (req.url !== prefix + 'connect' || req.headers.origin || !secret || wsServer.clients.size >= 512)
+  if (req.url !== prefix + 'connect' || req.headers.origin || !secret)
     return socket.destroy();
   const id = createHash('sha256').update(secret).digest('hex').slice(0, 32);
+  if (allowedHostIds.size > 0 && !allowedHostIds.has(id)) return socket.destroy();
+  if (!sockets.has(id) && wsServer.clients.size >= maxRelayHosts) return socket.destroy();
   wsServer.handleUpgrade(req, socket, head, (ws) => {
     sockets.get(id)?.terminate();
     sockets.set(id, ws);
