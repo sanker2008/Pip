@@ -377,6 +377,12 @@ test('WorkbenchScheduler enforces per-engine concurrency, daily jitter, catch-up
   assert.equal(work.engineCircuit('codex')?.code, 'codex_rate_limited');
   assert.equal(codex.sends.length, 2, '3rd Codex task stays paused while circuit breaker is open');
 
+  const room = await api('POST', '/rooms', { title: 'Mixed', botIds: [cBots[0].id, aBots[0].id] });
+  const messages = `/rooms/${room.id}/messages`;
+  const pause = work.engineCircuit('codex');
+  await api('POST', messages, { clientId: 'agy-only', botId: aBots[0].id, text: 'Hello' });
+  assert.deepEqual(work.engineCircuit('codex'), pause, 'a targeted Antigravity message preserves Codex cooldown');
+
   // Advancing past retryAfterAt automatically resumes queued Codex work, and -32001 overload backs off cleanly
   codex.overloadNext = true;
   clock.value += 125_000;

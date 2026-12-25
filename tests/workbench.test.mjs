@@ -563,6 +563,23 @@ test('changing a schedule to immediate returns the exact new run without persist
   assert.equal(tasks[0].runId, undefined);
 });
 
+test('a larger daily jitter cannot enqueue a second run in the same minute', async t => {
+  const { options, bot, clock } = await setup(t);
+  const jitter = [10_000, 40_000];
+  const work = new Workbench({ ...options, dailyJitterMs: () => jitter.shift() });
+  t.after(() => work.close());
+  clock.value = new Date(2026, 11, 31, 9, 0).getTime();
+  await work.request('POST', '/api/workbench/tasks', {
+    botId: bot.id, title: 'Daily', prompt: 'Run', schedule: { kind: 'daily', time: '09:30' },
+  });
+  clock.value = new Date(2026, 11, 31, 9, 30, 10).getTime();
+  await work.tick();
+  clock.value += 30_000;
+  await work.tick();
+  assert.equal(work.snapshot().runs.length, 1);
+  assert.equal(work.snapshot().tasks[0].nextAt, new Date(2027, 0, 1, 9, 30, 40).toISOString());
+});
+
 test('daily catch-up is queued once after downtime, with the next occurrence preserved across restart', async t => {
   const { task, api, work, threads, options, clock } = await setup(t);
   const daily = await task({ kind: 'daily', time: '09:30' });
