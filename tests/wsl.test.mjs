@@ -16,11 +16,25 @@ import {
   cleanWslEnv,
   fromLinuxPath,
   hostPathKey,
+  listWslWorkspaces,
   normalizeHostPath,
   parseWslPath,
   resolveMarkdownPath,
   toLinuxPath,
 } from '../lib/wsl.mjs';
+
+test('workspace discovery probes only selected distros, including an empty selection', async () => {
+  const probes = [];
+  const resolveWorkspace = async distro => {
+    probes.push(distro);
+    return { distro };
+  };
+  await listWslWorkspaces({ distros: [], resolveWorkspace });
+  assert.deepEqual(probes, []);
+  const results = await listWslWorkspaces({ distros: ['Ubuntu'], resolveWorkspace });
+  assert.deepEqual(probes, ['Ubuntu']);
+  assert.deepEqual(results, [{ distro: 'Ubuntu' }]);
+});
 
 test('WSL path helpers parse, convert, normalize, and preserve Linux subpath case', () => {
   assert.deepEqual(parseWslPath('\\\\wsl.localhost\\Ubuntu-22.04\\home\\san\\proj\\', 'win32'), {

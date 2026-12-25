@@ -80,10 +80,7 @@ async function activeWslDistros() {
 }
 
 async function activeWslWorkspaces() {
-  const allowed = new Set((await activeWslDistros()).map(distro => distro.toLowerCase()));
-  if (!allowed.size) return [];
-  const workspaces = await listWslWorkspaces();
-  return workspaces.filter(item => allowed.has(item.distro.toLowerCase()));
+  return listWslWorkspaces({ distros: await activeWslDistros() });
 }
 
 const wslBase = process.platform === 'win32'
